@@ -1,4 +1,5 @@
 import type { Measurements } from "./types.js";
+import { SIZE_FILE_MEASUREMENTS } from "./size-files.js";
 
 /**
  * Типовые фигуры женщин — ОСТ 17-326-81 «Изделия швейные, трикотажные, меховые. Типовые фигуры женщин.
@@ -116,7 +117,11 @@ function build(): StandardFigure[] {
           rz45: r1(2 * v[45]), rz46: r1(2 * v[46]), rz47: r1(2 * v[47]),
           rz57: r1(v[57]),
         };
-        out.push({ id: `${h}-${b.busts[i]}-${b.hips[i]}`, group: b.group, height: h, bust: b.busts[i], hips: b.hips[i], table: b.table, measurements: m });
+        // признаки, которых нет в таблице ОСТ (17, 20, 21, 22, 24, 25, 27–31, 49, 53, 76), — из файла размера LEKO
+        const id = `${h}-${b.busts[i]}-${b.hips[i]}`;
+        const extra = SIZE_FILE_MEASUREMENTS[id];
+        if (extra) for (const [k, v] of Object.entries(extra)) if ((m as unknown as Record<string, number>)[k] === undefined) (m as unknown as Record<string, number>)[k] = v;
+        out.push({ id, group: b.group, height: h, bust: b.busts[i], hips: b.hips[i], table: b.table, measurements: m });
       }
     }
   }

@@ -9,7 +9,7 @@ import {
   MEN_FIGURE_GROUPS, MEN_FIGURES, GIRL_FIGURE_GROUPS, BOY_FIGURE_GROUPS,
   getBoyFigure, getGirlFigure, getMenFigure, DEFAULT_KID_FIGURE_ID,
   MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS,
-  DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES,
+  DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES, SIZE_FILE_MEASUREMENTS,
 } from "../../../packages/pattern-engine/dist/index.js";
 
 /** Вариант «без элемента» в списке элементов на сайте. */
@@ -135,6 +135,9 @@ function resolve(model, sel = {}) {
   if (!figure && typeof figId === "string" && src.default) figure = src.default;
   const baseFig = figure ?? src.default;
   const M = { ...(baseFig ? baseFig.measurements : DEFAULT_MEASUREMENTS_W_164_96_104) };
+  // файл размера LEKO содержит признаки, которых нет в нашей таблице ОСТ (17, 20, 21, 22, 24, 25, 27–31, 49, 53, 76)
+  const sf = baseFig ? SIZE_FILE_MEASUREMENTS[baseFig.id] : null;
+  if (sf) for (const [k, v] of Object.entries(sf)) if (M[k] === undefined) M[k] = v;
   const P = { ...DEFAULT_EASES };
   const height = figure ? figure.height : between(sel.height, 90, 230) ?? (baseFig ? baseFig.height : 164);
   const bust = figure ? (figure.bust ?? figure.chest) : between(sel.bust, 50, 200) ?? (baseFig ? (baseFig.bust ?? baseFig.chest) : 96);
