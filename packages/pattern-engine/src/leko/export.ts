@@ -1,6 +1,6 @@
 import type { Point } from "./types.js";
 import type { Piece } from "./piece.js";
-import { fitTextHeight, grainArrow, pieceKeys } from "./piece.js";
+import { fitTextHeight, grainArrow, pieceKeys, insidePoly } from "./piece.js";
 import type { PieceTransform } from "./render-script-svg.js";
 import { parseTtf, type TtfFont } from "./ttf.js";
 
@@ -1372,7 +1372,7 @@ function wrapText(kit: FontKit, bold: boolean, s: string, size: number, width: n
  */
 function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   PW: number; PH: number; nx: number; ny: number; tw: number; th: number; x0: number; y0: number;
-  sheets: number; sheet: PdfSheet; empty: boolean[][];
+  sheets: number; sheet: PdfSheet; skipped: boolean[][];
 }, kit: FontKit): { w: number; h: number; content: string } {
   const { PW, PH, nx, ny } = g;
   const mg = 1 * PT;
@@ -1391,7 +1391,7 @@ function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   const lines: string[] = [placed.map((p, i) => `${i + 1} — ${p.name}`).join(" · ")];
   lines.push("Печать: масштаб 100% (не «по размеру страницы»), поля не отключать — иначе склейка не совпадёт.");
   lines.push("Склейка: клейте по рамке — линии рамок соседних листов должны совпасть, детали на стыке не перекрываются.");
-  lines.push("Пустые клетки — листы без чертежа, печатать их не обязательно. Этот лист — справочный, в склейке не участвует.");
+  lines.push("Клетки «не печатать» — там нет чертежа, и в файле их нет: лишнюю бумагу тратить не нужно. Лист, попавший внутрь детали, печатать обязательно — иначе в склейке будет дыра. Этот лист — справочный, в склейке не участвует.");
   const legend = lines.flatMap((line) => wrapText(kit, false, line, 9.5, PW - 2 * mg));
   const legendH = legend.length * 11.5;
 
@@ -1426,8 +1426,15 @@ function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   if (grid.length) o.push(`q 0.55 G 0.7 w [3 2] 0 d ${grid.join(" ")} S Q`);
   o.push(`q 0.2 G 0.9 w ${num(X)} ${num(Ytop - hPt)} ${num(wPt)} ${num(hPt)} re S Q`);
   for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
-    const t = `Лист ${r + 1}-${c + 1}${g.empty[r]?.[c] ? " · пусто" : ""}`;
-    o.push(`q 0.45 g ${txt(kit, false, 7.5, X + c * g.tw * s + 3, Ytop - r * g.th * s - 9, t)} Q`);
+    const skip = g.skipped[r]?.[c] === true;
+    const t = `Лист ${r + 1}-${c + 1}${skip ? " · не печатать" : ""}`;
+    o.push(`q ${skip ? "0.6" : "0.45"} g ${txt(kit, false, 7.5, X + c * g.tw * s + 3, Ytop - r * g.th * s - 9, t)} Q`);
+    if (skip) {
+      // клетку, которую печатать не нужно, перечёркиваем — как на бумаге карандашом
+      const x0c = X + c * g.tw * s, y0c = Ytop - (r + 1) * g.th * s;
+      const x1c = X + (c + 1) * g.tw * s, y1c = Ytop - r * g.th * s;
+      o.push(`q 0.78 G 0.8 w ${num(x0c + 2)} ${num(y0c + 2)} m ${num(x1c - 2)} ${num(y1c - 2)} l ${num(x0c + 2)} ${num(y1c - 2)} m ${num(x1c - 2)} ${num(y0c + 2)} l S Q`);
+    }
   }
   // номера деталей — те же, что в списке под схемой
   const R = Math.max(5, Math.min(9, s * 0.9));
@@ -1467,19 +1474,29 @@ export function exportPdfSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOp
   const hits = (rx0: number, ry0: number, rx1: number, ry1: number) =>
     segs.some(([a, c]) => Math.max(a.x, c.x) >= rx0 && Math.min(a.x, c.x) <= rx1 && Math.max(a.y, c.y) >= ry0 && Math.min(a.y, c.y) <= ry1);
 
-  const tiles: { r: number; c: number; empty: boolean }[] = [];
+  // «нужен ли лист»: чертёж проходит через клетку ИЛИ клетка лежит внутри детали.
+  // Лист без линий, но внутри детали, печатать обязательно: иначе при склейке в детали дыра.
+  const cutPolys = placed.map((p) => (p.allowance && p.allowance.length >= 3 ? p.allowance : p.outline)).filter((poly) => poly.length >= 3);
+  const insideAnyPiece = (x: number, y: number) => cutPolys.some((poly) => insidePoly({ x, y }, poly));
+  const tileUsed = (tx: number, ty: number) =>
+    hits(tx, ty, tx + tw, ty + th) ||
+    [[tx, ty], [tx + tw, ty], [tx, ty + th], [tx + tw, ty + th], [tx + tw / 2, ty + th / 2]].some(([x, y]) => insideAnyPiece(x, y));
+
+  const tiles: { r: number; c: number }[] = [];
+  const skipped: boolean[][] = Array.from({ length: ny }, () => Array.from({ length: nx }, () => false));
   for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
     const tx = x0 + c * (tw - overlap), ty = y0 + r * (th - overlap);
-    // все листы прямоугольной сетки: пропуск пустых оставлял дыры при склейке и сбивал нумерацию
-    tiles.push({ r, c, empty: !hits(tx, ty, tx + tw, ty + th) });
+    // листы без чертежа и вне деталей в файл не попадают: иначе покупатель печатает пустую бумагу
+    if (tileUsed(tx, ty)) tiles.push({ r, c });
+    else skipped[r][c] = true;
   }
+  if (!tiles.length) tiles.push({ r: 0, c: 0 }); // страховка: пустой PDF хуже, чем один лист
   const total = tiles.length;
-  // один лист — схема сборки не нужна; несколько — первый лист показывает весь чертёж и сетку листов
-  const withOverview = total > 1;
+  // схема сборки нужна, когда клеток в сетке больше одной: по ней видно, какие листы печатать
+  const withOverview = nx * ny > 1;
   const pageTotal = total + (withOverview ? 1 : 0);
   const pageNo = (idx: number) => idx + (withOverview ? 2 : 1);
-  const emptyGrid: boolean[][] = Array.from({ length: ny }, (_, r) => Array.from({ length: nx }, (_, c) => tiles[r * nx + c]?.empty ?? true));
-  const sheetPages = tiles.map(({ r, c, empty }, idx) => {
+  const sheetPages = tiles.map(({ r, c }, idx) => {
     const tx = x0 + c * (tw - overlap), ty = y0 + r * (th - overlap);
     const toPage: ToPage = (p) => [mgPt + (p.x - tx) * PT, PH - mgPt - (p.y - ty) * PT];
     const clip = `q ${num(mgPt)} ${num(mgPt)} ${num(tw * PT)} ${num(th * PT)} re W n`;
@@ -1490,7 +1507,7 @@ export function exportPdfSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOp
     const horiz = [c > 0 ? `← ${r + 1}-${c}` : "", c < nx - 1 ? `${r + 1}-${c + 2} →` : ""].filter(Boolean).join("   ");
     const vert = [r > 0 ? `↑ ${r}-${c + 1}` : "", r < ny - 1 ? `↓ ${r + 2}-${c + 1}` : ""].filter(Boolean).join("   ");
     const vertW = vert ? kit.width(true, vert, NAV) : 0;
-    const labelParts = [`Лист ${r + 1}-${c + 1}`, `стр. ${pageNo(idx)} из ${pageTotal}`, "печатать 100%", empty ? "пусто, можно не печатать" : "", opts.title ?? ""];
+    const labelParts = [`Лист ${r + 1}-${c + 1}`, `стр. ${pageNo(idx)} из ${pageTotal}`, "печатать 100%", opts.title ?? ""];
     const labelMax = PW - 2 * mgPt - (vertW ? vertW + 16 : 0);
     let label = labelParts.filter(Boolean).join(" · ");
     while (kit.width(true, label, 10) > labelMax && labelParts.length > 3) { labelParts.splice(labelParts.length - 1, 1); label = labelParts.filter(Boolean).join(" · "); }
@@ -1509,7 +1526,7 @@ export function exportPdfSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOp
     return { w: PW, h: PH, content };
   });
   const pages = withOverview
-    ? [overviewPage(placed, opts, { PW, PH, nx, ny, tw, th, x0, y0, sheets: total, sheet, empty: emptyGrid }, kit), ...sheetPages]
+    ? [overviewPage(placed, opts, { PW, PH, nx, ny, tw, th, x0, y0, sheets: total, sheet, skipped }, kit), ...sheetPages]
     : sheetPages;
   return buildPdf(pages, opts.title ?? "StroyKroy", kit);
 }

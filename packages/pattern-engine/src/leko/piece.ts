@@ -136,7 +136,7 @@ const isPointLike = (x: unknown): x is Point =>
   !!x && typeof x === "object" && typeof (x as Point).x === "number" && typeof (x as Point).y === "number" && !("p1" in (x as object)) && !("points" in (x as object));
 
 /** Центр тяжести многоугольника (площадной), а не среднее вершин: густые дуги не смещают центр. */
-function insidePoly(pt: Point, poly: Point[]): boolean {
+export function insidePoly(pt: Point, poly: Point[]): boolean {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i], b = poly[j];

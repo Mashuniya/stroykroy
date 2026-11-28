@@ -125,12 +125,14 @@ const PTCM = 72 / 2.54;
   assert(r.offsets.every((off, i) => r.text.slice(off).startsWith(`${i + 1} 0 obj`)), "PDF A4: таблица xref согласована");
   assert(r.text.includes("Skhema sborki"), "PDF A4: первый лист — схема сборки, по ней видно весь чертёж и сетку листов");
   assert(r.text.includes("List 1-1") && r.text.includes("str. 2 iz 10") && r.text.includes("List 3-3") && r.text.includes("str. 10 iz 10"), "PDF A4: листы подписаны «List 1-1 - str. 2 iz 10» … «List 3-3 - str. 10 iz 10»");
-  assert(r.text.includes("List 2-2") && r.text.includes("pusto"), "PDF A4: пустая средняя клетка 2-2 не пропущена, а помечена «пусто»");
+  assert(!r.text.includes("pusto"), "PDF A4: клетка 2-2 лежит внутри детали — печатается, а не помечается пустой");
   assert((r.text.match(/10 sm po shirine \\\(pechat 100%\\\)/g) ?? []).length === 9, "PDF A4: на каждом листе есть контрольная линия 10 см (на схеме сборки её нет)");
 
   const L = writePiece({ name: "L", contour: [point(0, 0), point(60, 0), point(60, 10), point(10, 10), point(10, 70), point(0, 70)], allowance: 0 });
   const rl = readPdf(exportPdfA4([L], {}));
-  assert(rl.pages === 4 * 3 + 1, `PDF A4: Г-образная деталь — все листы сетки без дыр (${rl.pages - 1} из 12 клеток) и схема сборки`);
+  // клетки, которых деталь не касается и в которые не попадает её тело, в файл не идут: 6 из 12 + схема
+  assert(rl.pages === 6 + 1, `PDF A4: Г-образная деталь — лишние пустые листы не печатаются (${rl.pages - 1} из 12 клеток + схема)`);
+  assert(rl.text.includes("ne pechatat"), "PDF A4: на схеме ненужные клетки помечены «не печатать»");
 
   const small = readPdf(exportPdfA4([sq("S", 10)], {}));
   assert(small.pages === 1, "PDF A4: маленькая деталь — один лист");
