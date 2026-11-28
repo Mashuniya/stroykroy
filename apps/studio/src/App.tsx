@@ -749,7 +749,7 @@ export default function App() {
   const constructionsRef = useRef(constructions);
   constructionsRef.current = constructions;
   function applyWatchedAlg(fileName: string, text: string, switchTo: boolean, ready?: leko.AlgImportResult, rbInfo?: { dir: string; segments: leko.RbSegment[] }): string {
-    const rb = rbInfo && ready?.lineMap ? { dir: rbInfo.dir, segments: rbInfo.segments, lineMap: ready.lineMap } : undefined;
+    const rb = rbInfo && ready?.lineMap ? { dir: rbInfo.dir, segments: rbInfo.segments, lineMap: ready.lineMap, text: (rbInfo as { text?: string }).text } : undefined;
     const res = ready ?? leko.algToScript(text, { title: fileName, inputsAsConstants: true });
     const base = fileName.replace(/\.(alg|rb)$/i, "");
     const up = (x: string) => x.trim().toUpperCase();
@@ -1610,7 +1610,29 @@ export default function App() {
   // Клик (для .rb) или Ctrl+клик: открыть в VS Code ту строку .rb, где построена точка (если построение прочитано из .rb)
   // где в файлах .rb построена переменная: файл и строка в нём (null — построение не из .rb или переменной нет в тексте)
   function rbWhereOfVar(varName: string): { file: string; line: number } | null {
-    return rbWhereOfLine(scriptResult.строки[varName]);
+    const direct = rbWhereOfLine(scriptResult.строки[varName]);
+    if (direct) return direct;
+    // в .rb параметры записаны как par_N (в JS движок переименовал их в opt_N) — ищем по исходному имени
+    const alt = varName.replace(/^opt_/, "par_");
+    // сначала в склеенном тексте .rb (с раскрытыми require) — там лежат части с userEase/userAllowance
+    const rbText = (current.rb as { text?: string } | undefined)?.text;
+    if (rbText) {
+      const rbl = rbText.split("\n");
+      let ri = rbl.findIndex((l) => new RegExp(`\\b${alt}\\b`).test(l));
+      if (ri < 0 && alt !== varName) ri = rbl.findIndex((l) => new RegExp(`\\b${varName}\\b`).test(l));
+      if (ri >= 0) return leko.rbWhere(current.rb!.segments, ri + 1);
+    }
+    // главный файл: имя ищем прямо в его тексте (для него известен файл и номер строки)
+    if (current.source) {
+      const srcLines = current.source.split("\n");
+      let si = srcLines.findIndex((l) => new RegExp(`\\b${alt}\\b`).test(l));
+      if (si < 0 && alt !== varName) si = srcLines.findIndex((l) => new RegExp(`\\b${varName}\\b`).test(l));
+      if (si >= 0) return { file: current.repoFile ?? `${current.name}.rb`, line: si + 1 };
+    }
+    const lines = current.script.split("\n");
+    let idx = lines.findIndex((l) => new RegExp(`\\b${alt}\\b`).test(l));
+    if (idx < 0 && alt !== varName) idx = lines.findIndex((l) => new RegExp(`\\b${varName}\\b`).test(l));
+    return idx >= 0 ? rbWhereOfLine(idx, current) : null;
   }
   function rbWhereOfLine(idx: number | undefined, c: SavedConstruction = current): { file: string; line: number } | null {
     const rb = c.rb;
@@ -1704,6 +1726,10 @@ export default function App() {
     if (current.rb && !ctrlRef.current) { // код слева: файл Ruby, нужная часть раскрывается, строка подсвечивается
       const w = rbWhereOfVar(varName);
       if (w) { setRbId(null); setTab("script"); setEditorView("rb"); setRbFocus({ ...w, tick: Date.now() }); return; }
+      // расчёта у переменной нет (например, прибавка не передана) — открываем первое место, где она упоминается
+      const idx = current.script.split("\n").findIndex((l) => l.includes(varName));
+      const w2 = idx >= 0 ? rbWhereOfLine(idx, current) : null;
+      if (w2) { setRbId(null); setTab("script"); setEditorView("rb"); setRbFocus({ ...w2, tick: Date.now() }); return; }
     }
     if (editorView === "steps") {
       const el = stepsRootRef.current?.querySelector(`[data-step-var="${varName}"]`);
@@ -1922,10 +1948,16 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [varsOpen]);
   const rubyOfVar = (name: string): { where: string; text: string } | null => {
-    const w = rbWhereOfVar(name); const rb = current.rb; const idx = scriptResult.строки[name];
-    if (!w || !rb || idx === undefined || !current.source) return null;
-    let i = Math.min(idx, rb.lineMap.length - 1); while (i >= 0 && !rb.lineMap[i]) i--;
-    const text = i >= 0 ? current.source.split("\n")[rb.lineMap[i] - 1] ?? "" : "";
+    const w = rbWhereOfVar(name);
+    if (!w) return null;
+    // текст строки показываем, только если она из главного файла (для частей require текст недоступен)
+    let text = "";
+    const idx = scriptResult.строки[name];
+    const rb = current.rb;
+    if (rb && idx !== undefined && current.source) {
+      let i = Math.min(idx, rb.lineMap.length - 1); while (i >= 0 && !rb.lineMap[i]) i--;
+      if (i >= 0) text = current.source.split("\n")[rb.lineMap[i] - 1] ?? "";
+    }
     return { where: `${w.file}:${w.line}`, text };
   };
   const [printOpen, setPrintOpen] = useState(false);
@@ -2360,7 +2392,7 @@ export default function App() {
             <details data-panel="all-inputs" style={{ marginBottom: 8, border: "1px solid #c7d6cd", borderRadius: 4, padding: "4px 8px", background: "#f9fbfa" }}>
               <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>Параметры ({scriptResult.inputs.length})</summary>
               <div style={{ fontSize: 10.5, color: "#7a8a82", margin: "4px 0" }}>любой параметр из построения: имя — значение; в подсказке название и значение по умолчанию; зелёные имена — опции</div>
-              <div style={{ maxHeight: 320, overflowY: "auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 10px" }}>
+              <div style={{ maxHeight: 320, overflowY: "auto", columnCount: 2, columnGap: 12 }}>
                 {(() => {
                   // номера — по возрастанию (opt_1, opt_2, …), словесные — по алфавиту
                   const num = /^(.*?)(\d+)$/;
@@ -2374,9 +2406,9 @@ export default function App() {
                     if (mb) return 1;
                     return a.name.localeCompare(b.name, "ru");
                   }).map((inp) => (
-                  <label key={inp.name} style={{ fontSize: 11, display: "flex", justifyContent: "space-between", gap: 4, alignItems: "center" }}
+                  <label key={inp.name} style={{ fontSize: 11, display: "flex", justifyContent: "space-between", gap: 4, alignItems: "center", breakInside: "avoid", padding: "1px 0" }}
                     title={`${inp.title ?? inp.name}${inp.option ? " · опция" : ""}; по умолчанию ${String(inp.default)}`}>
-                    <span style={{ color: inp.option ? "#2f6f4f" : "#444" }}>{inp.name}</span>
+                    <span style={{ color: inp.option ? "#2f6f4f" : "#444" }}>{inp.name.replace(/^opt_/, "par_")}</span>
                     <input type="number" step="any" value={inp.value} style={{ width: 64 }}
                       onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setInputVals((prev) => ({ ...prev, [currentId]: { ...(prev[currentId] ?? {}), [inp.name]: v } })); }} />
                   </label>
@@ -2792,7 +2824,7 @@ export default function App() {
         {tip && !rulerOn && <div style={{ position: "fixed", left: tip.x + 14, top: tip.y + 16, zIndex: 70, pointerEvents: "none", background: "rgba(30,45,38,.92)", color: "#fff", fontSize: 12, padding: "3px 7px", borderRadius: 4, whiteSpace: "pre" }}>{tip.text}</div>}
         {varsOpen && (
           <VarsPopup vars={scriptResult.переменные as Record<string, unknown>} lines={scriptResult.строки} rubyOf={rubyOfVar}
-            onPick={(name) => { ctrlRef.current = false; jumpToVar(name); }} onClose={() => setVarsOpen(false)} />
+            onPick={(name) => { ctrlRef.current = false; setVarsOpen(false); jumpToVar(name); }} onClose={() => setVarsOpen(false)} />
         )}
         {zoomPick && (() => {
           const sr = canvasRef.current?.querySelector("svg")?.getBoundingClientRect();
