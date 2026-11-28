@@ -1,6 +1,7 @@
 import { point, label, reverseLine, segment } from "../ops.js";
 import { writePiece, isPiece, pieceKeys } from "../piece.js";
 import { runLekoScript } from "../script-runner.js";
+import { rbToScript } from "../rb-import.js";
 import { renderScriptSvg } from "../render-script-svg.js";
 import { DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES } from "../../types.js";
 
@@ -145,6 +146,19 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   assert(bad.ошибка !== null && bad.ошибка.message.includes("«rz99»"), "неизвестный параметр — понятная ошибка с его именем");
   const notList = run("userInputs(5);");
   assert(notList.ошибка !== null && notList.ошибка.message.includes("список"), "не список — ошибка с примером");
+  // пометку пишут в .rb — она должна дойти до скрипта без искажения имени
+  const fromRb = rbToScript('userInputs(["rz13", "P_511_570"])\n# дальше построение\n', { title: "тест.rb", inputsAsConstants: true });
+  assert(fromRb.script.includes('userInputs(["rz13", "P_511_570"])'), "userInputs из .rb переводится как userInputs(…), без «_» в имени");
+  assert(!fromRb.warnings.some((w) => w.includes("userInputs")), "userInputs из .rb не попадает в предупреждения «операторы без перевода»");
+  const rbRun = runLekoScript(fromRb.script, DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES);
+  assert(rbRun.ошибка === null && JSON.stringify(rbRun.userInputs) === '["rz13","P_511_570"]', "пометка из .rb читается движком как список");
+  const empty = rbToScript("userInputs([])\n", { title: "тест.rb", inputsAsConstants: true });
+  assert(empty.script.includes("userInputs([])"), "пустой список [] тоже переводится");
+  // для совместимости с Leko пометку можно писать комментарием — rb2leko такой строки не видит
+  const byComment = rbToScript('# userInputs: rz18, rz19\nрз_18 = 76\n', { title: "тест.rb", inputsAsConstants: true });
+  assert(byComment.script.includes('userInputs(["rz18", "rz19"])'), "пометка комментарием «# userInputs: rz18, rz19» становится списком в скрипте");
+  const commentRun = runLekoScript(byComment.script, DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES);
+  assert(commentRun.ошибка === null && JSON.stringify(commentRun.userInputs) === '["rz18","rz19"]', "пометка комментарием доходит до движка");
 }
 
 if (failed) { throw new Error("Есть провалившиеся проверки (см. вывод выше)."); }

@@ -356,8 +356,31 @@ export function rbToScript(source: string, opts: { title?: string; inputsAsConst
     t.v = normName(t.v);
   }
   const prog = new RbParser(toks, warnings).program();
+  // Пометка «что показывать пользователю» комментарием: «# userInputs: rz18, rz19» (см. markFromComments)
+  const marks = marksFromComments(toks);
+  if (marks.length) prog.unshift({ k: "call", call: { k: "call", name: "userInputs", args: [{ k: "paren", items: marks.map((v) => ({ k: "str", v } as Expr)) }] }, comments: [] });
   const res = buildFromProg(prog, warnings, opts, "Ruby");
   // команда «размеры» и require — не ошибки
   res.warnings = res.warnings.filter((w) => true && w !== "");
   return res;
+}
+
+/**
+ * Пометка «какие мерки и прибавки показывать пользователю» прямо в алгоритме — строкой комментария:
+ *   # userInputs: rz18, rz19
+ * Комментарий нужен, чтобы .rb оставался совместим с родным Leko: rb2leko не знает оператора userInputs(…)
+ * и упал бы на нём, а комментарий он пропускает. В скрипте пометка становится обычным userInputs(["rz18", …]).
+ */
+const MARK_COMMENT = /^userInputs\s*:\s*(.+)$/i;
+function marksFromComments(toks: Tok[]): string[] {
+  const keys: string[] = [];
+  for (const t of toks) for (const c of t.comments) {
+    const m = MARK_COMMENT.exec(c.trim());
+    if (!m) continue;
+    for (const raw of m[1].split(/[,;\s]+/)) {
+      const k = raw.replace(/^["'«]+|["'»]+$/g, "");
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !keys.includes(k)) keys.push(k);
+    }
+  }
+  return keys;
 }

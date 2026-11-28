@@ -81,6 +81,7 @@ export type Expr =
   | { k: "bin"; op: string; l: Expr; r: Expr }
   | { k: "un"; op: string; x: Expr }
   | { k: "paren"; items: Expr[] }
+  | { k: "list"; items: Expr[] }
   | { k: "named"; name: string; value: Expr };
 
 export type Stmt =
@@ -239,9 +240,16 @@ class Parser {
       this.expect(")");
       return { k: "paren", items };
     }
-    if (c.t === "p" && c.v === "[") { // [а:б] — отрезок между точками
-      this.i++; const a = this.parseExpr(); this.expect(":"); const b = this.parseExpr(); this.expect("]");
-      return { k: "seg", a, b };
+    if (c.t === "p" && c.v === "[") {
+      // [а:б] — отрезок между точками; [а, б] и [] — список значений (нужен для userInputs(["rz13", …]))
+      this.i++;
+      if (this.is("]")) { this.i++; return { k: "list", items: [] }; }
+      const first = this.parseExpr();
+      if (this.is(":")) { this.i++; const b = this.parseExpr(); this.expect("]"); return { k: "seg", a: first, b }; }
+      const items: Expr[] = [first];
+      while (this.is(",")) { this.i++; items.push(this.parseExpr()); }
+      this.expect("]");
+      return { k: "list", items };
     }
     if (c.t === "id") {
       this.i++;
@@ -322,6 +330,7 @@ function walkE(e: Expr, f: (e: Expr) => void) {
     case "bin": walkE(e.l, f); walkE(e.r, f); break;
     case "un": walkE(e.x, f); break;
     case "paren": e.items.forEach((x) => walkE(x, f)); break;
+    case "list": e.items.forEach((x) => walkE(x, f)); break;
     case "named": walkE(e.value, f); break;
   }
 }
@@ -1017,6 +1026,7 @@ class Gen {
         if (e.items.length === 1 && !lineCtx) return `(${this.expr(e.items[0])})`;
         return `[${e.items.map((x) => this.expr(x, lineCtx)).join(", ")}]`;
       }
+      case "list": return `[${e.items.map((x) => this.expr(x)).join(", ")}]`;
       case "named": return `${e.name}: ${this.expr(e.value)}`;
       case "call": return this.call(e);
     }
@@ -1031,6 +1041,15 @@ class Gen {
   listItem(x: Expr, lineCtx: boolean): string {
     if (x.k === "paren") return `[${x.items.map((y) => this.listItem(y, lineCtx)).join(", ")}]`;
     return this.expr(x, lineCtx);
+  }
+  /**
+   * Аргумент userInputs: всегда массив ключей. В .rb скобки [ … ] и ( … ) значат одно и то же,
+   * поэтому userInputs(["rz13", "rz18"]) и userInputs("rz13") дают один и тот же список ["rz13", …].
+   */
+  userInputsArg(a: Expr[]): string {
+    const only = a.length === 1 ? a[0] : null;
+    const items = only && (only.k === "paren" || only.k === "list") ? only.items : a;
+    return `[${items.map((x) => this.listItem(x, false)).join(", ")}]`;
   }
   /** Таблица ((a,b),(c,d)) → [[a, b], [c, d]] (значения — любые выражения). */
   table(e: Expr): string {
@@ -1061,6 +1080,7 @@ class Gen {
       case "сплайн_кк": return `lekoSplineKK(${all()}${c.bracket ? ", " + c.bracket : ""})`;
       case "сплайн_д": return `lekoSplineLength(${all()}${c.bracket ? ", " + c.bracket : ""})`;
       case "нарисовать_текст": return `drawText(${all()})`;
+      case "userInputs": return `userInputs(${this.userInputsArg(a)})`; // пометка «что показывать пользователю» из .rb проходит в скрипт как есть
       default:
         if (CMP[c.name]) return `${CMP[c.name]}(${all()})`;
         if (MATH.has(c.name)) return `${c.name}(${all()})`;
@@ -1122,6 +1142,9 @@ class Gen {
       // сопряжение_д(точка1, угол1, точка2, угол2, радиус, число_шагов, результат) — дуга радиуса R, касательная к двум линиям
       case "сопряжение_д": return [assignOut(6, `filletArc(${e(0)}, ${e(1)}, ${e(2)}, ${e(3)}, ${e(4)})`)];
       case "напечатать": return [`${ind}// напечатать(…) — вывод в окно Leko не переносится`];
+      // пометка «что показывать пользователю»: userInputs(["rz13", "P_511_570"]) — проходит в скрипт как есть,
+      // иначе имя оператора получало бы «_» (защита от совпадения с переменной) и построение падало бы
+      case "userInputs": return [`${ind}userInputs(${this.userInputsArg(a)})`];
       case "отложить_в": return [assignOut(2, `layOffAlong(${e(0)}, ${e(1)})`)];   // отложить_в(линия, расстояние, точка) — вдоль линии от её начала
       case "разделить":
       case "разделить_н": {
