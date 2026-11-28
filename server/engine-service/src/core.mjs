@@ -42,6 +42,8 @@ export function buildList(model) {
 }
 
 const hasRange = (e) => Number.isFinite(e.min) && Number.isFinite(e.max) && e.min < e.max;
+/** Два знака после запятой: покупатель не должен видеть 0.5899550224887555 в поле прибавки. */
+const round1 = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : v); // 1 мм: точнее сантиметровой лентой не меряют
 const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) && v > lo && v < hi ? v : null);
 // Как num, но включает границы: ровно 230 см роста или 0 см припуска — допустимые значения, а не повод молча взять 164
 const between = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
@@ -88,15 +90,21 @@ function groupOfFigure(f) {
   return f.sex === "man" ? "men" : f.sex === "boy" ? "boys" : f.sex === "girl" ? "girls" : "women";
 }
 
-/** Что показывать покупателю: ключи мерок и прибавок из userInputs(...) в скрипте (нет оператора — всё). */
+/**
+ * Что показывать покупателю: ключи мерок и прибавок из userInputs(...) в скрипте (нет оператора — всё).
+ * Прибавки построения (ease_* из файла Leko): если в пометке перечислена хоть одна такая прибавка,
+ * показываются только перечисленные; не перечислено ни одной — показываются все (как было до правки).
+ */
 function shownKeys(script, probeRun) {
   const u = probeRun.own.userInputs;
-  if (!u) return { measurements: MEASUREMENT_ORDER, eases: USER_EASE_GROUPS.flatMap((g) => g.keys), groups: USER_EASE_GROUPS };
+  if (!u) return { measurements: MEASUREMENT_ORDER, eases: USER_EASE_GROUPS.flatMap((g) => g.keys), groups: USER_EASE_GROUPS, lekoEases: null };
   const set = new Set(u);
+  const easeNames = u.filter((k) => /^ease_/.test(k));
   return {
     measurements: MEASUREMENT_ORDER.filter((k) => set.has(k)),
     eases: USER_EASE_GROUPS.flatMap((g) => g.keys).filter((k) => set.has(k)),
     groups: USER_EASE_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => set.has(k)) })).filter((g) => g.keys.length),
+    lekoEases: easeNames.length ? new Set(easeNames) : null,
   };
 }
 
@@ -184,6 +192,7 @@ function resolve(model, sel = {}) {
   for (const [name, v] of Object.entries(wanted)) {
     const e = easesAuto.get(name);
     if (!e || typeof v !== "number" || !Number.isFinite(v) || !hasRange(e)) continue;
+    if (shown.lekoEases && !shown.lekoEases.has(name)) continue; // прибавка спрятана от покупателя — её значение не принимаем
     given[name] = Math.min(e.max, Math.max(e.min, v));
   }
   if (Object.keys(given).length) { settings.easeValues = given; ch = runChain(list, base, M, P, vals, settings); }
@@ -210,8 +219,8 @@ function resolve(model, sel = {}) {
     value: a.name === "seam_allowance" ? vals[base.id].seam_allowance : (a.set ? a.value : null),
   }));
   const easesNow = collect(ch);
-  const eases = [...easesNow.values()].filter(hasRange).map((e) => ({
-    name: e.name, title: /^Прибавка: /.test(e.title ?? "") ? leko.easeTitle(e.name) : e.title, unit: e.unit ?? "", min: e.min, max: e.max,
+  const eases = [...easesNow.values()].filter(hasRange).filter((e) => !shown.lekoEases || shown.lekoEases.has(e.name)).map((e) => ({
+    name: e.name, title: /^Прибавка: /.test(e.title ?? "") ? leko.easeTitle(e.name) : e.title, unit: e.unit ?? "", min: round1(e.min), max: round1(e.max),
     pattern: e.pattern, default: easesAuto.get(e.name)?.default ?? null, value: e.set ? e.value : null,
   }));
   // Половозрастная группа: в начале скрипта обычные переменные gender (1 — женский, 2 — мужской)
@@ -295,7 +304,7 @@ export function describe(model, sel = {}, resolved = null) {
     eases: r.shown.groups.map((g) => ({ title: g.title, items: g.keys.map((k) => ({ key: k, name: EASE_INFO[k]?.name ?? k, value: r.P[k] })) })),
     easeList: r.eases,
     allowances: r.allowances,
-    specs: [...(r.ch.own.specs ?? []), ...r.ch.elements.flatMap((e) => e.result.specs ?? [])].map((x) => ({ name: x.name, title: x.title, value: x.value, unit: x.unit })),
+    specs: [...(r.ch.own.specs ?? []), ...r.ch.elements.flatMap((e) => e.result.specs ?? [])].map((x) => ({ name: x.name, title: x.title, value: round1(x.value), unit: x.unit })),
     mode: r.ready ? "ready" : "constructor",
     withAllowance: r.withAllowance,
     // недоступные сейчас опции не прячем, а помечаем: покупатель видит, что они есть, но на этот вариант не влияют

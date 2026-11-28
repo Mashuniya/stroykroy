@@ -229,8 +229,13 @@ export function runLekoScript(код: string, M: Measurements, P: Eases, inputVa
     if (!Array.isArray(keys) || keys.some((k) => typeof k !== "string")) {
       throw new Error('userInputs: нужен список в кавычках, например userInputs(["rz13", "PK_31_33"])');
     }
-    const known = new Set([...Object.keys(M), ...Object.keys(P)]);
-    const bad = (keys as string[]).filter((k) => !known.has(k));
+    // кроме мерок и прибавок ЕМКО можно помечать прибавки построения: ease_* объявлены в этом же скрипте через userEase
+    const easeNames = new Set<string>();
+    for (const m of код.matchAll(/userEase\(\s*"([^"]+)"/g)) easeNames.add(m[1]);
+    const known = new Set([...Object.keys(M), ...Object.keys(P), ...easeNames]);
+    // ease_* имена принимаем и без проверки: прибавка может быть объявлена в другом элементе изделия (рукав, воротник),
+    // а пометку пишут в основе; несуществующая прибавка просто ни на что не повлияет
+    const bad = (keys as string[]).filter((k) => !known.has(k) && !/^ease_[a-z0-9_]+$/i.test(k));
     if (bad.length) throw new Error(`userInputs: неизвестные параметры: ${bad.map((b) => "«" + b + "»").join(", ")}. Мерки называются rz13, rz40…, прибавки — PK_31_33, P_511_570…`);
     userInputsList = Array.from(new Set(userInputsList ? [...userInputsList, ...(keys as string[])] : (keys as string[])));
   };

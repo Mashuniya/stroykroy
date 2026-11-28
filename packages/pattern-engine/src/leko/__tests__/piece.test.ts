@@ -173,6 +173,12 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   assert(byComment.script.includes('userInputs(["rz18", "rz19"])'), "пометка комментарием «# userInputs: rz18, rz19» становится списком в скрипте");
   const commentRun = runLekoScript(byComment.script, DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES);
   assert(commentRun.ошибка === null && JSON.stringify(commentRun.userInputs) === '["rz18","rz19"]', "пометка комментарием доходит до движка");
+  // прибавкой построения (ease_*) тоже можно помечать, что видит покупатель: имя известно из userEase этого же скрипта
+  const withEase = run('userInputs(["rz13", "ease_neck_width"]);\nconst ease_neck_width = userEase("ease_neck_width", {"title":"Ширина горловины"});\nconst a = point(0, 0);');
+  assert(withEase.ошибка === null && JSON.stringify(withEase.userInputs) === '["rz13","ease_neck_width"]', "в пометке можно указывать прибавку построения (ease_*)");
+  // прибавка может быть объявлена в другом элементе изделия (рукав), поэтому ease_* принимаем без проверки существования
+  const otherEase = run('userInputs(["ease_sleeve_length"]);\nconst ease_neck_width = userEase("ease_neck_width", {"title":"Ширина горловины"});');
+  assert(otherEase.ошибка === null && JSON.stringify(otherEase.userInputs) === '["ease_sleeve_length"]', "прибавка, объявленная в другом элементе, не роняет построение");
 }
 
 // --- надписи на лекалах: длина в подписи печатается с точностью до 0,1 см ---

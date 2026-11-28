@@ -1275,8 +1275,15 @@ export default function App() {
     return optionGroups.map((g) => ({ ...g, inputs: g.inputs.filter((i) => !i.hidden && (!names || names.includes(i.name))) })).filter((g) => g.inputs.length > 0);
   }, [optionGroups, chain, userView]);
   const marked = useMemo(() => readUserInputs(script), [script]);                        // null — оператора нет, значит показывается всё
-  const ALL_FIELD_KEYS: string[] = useMemo(() => [...MEASUREMENT_ORDER, ...USER_EASE_GROUPS.flatMap((g) => g.keys)], []);
+  // Все поля, которые можно пометить «показывать пользователю»: мерки, прибавки ЕМКО и прибавки построения
+  // (ease_* из файла Leko — их имена известны из самого скрипта, поэтому список берём из текущего результата)
+  const ALL_FIELD_KEYS: string[] = useMemo(() => [
+    ...MEASUREMENT_ORDER,
+    ...USER_EASE_GROUPS.flatMap((g) => g.keys),
+    ...(scriptResult.eases ?? []).map((e) => e.name),
+  ], [scriptResult]);
   const isMarked = (k: string) => (marked === null ? true : marked.includes(k));
+  const markOf = (k: string) => ({ checked: isMarked(k), onToggle: () => toggleMark(k) });
   function toggleMark(k: string) {
     const cur = marked ?? ALL_FIELD_KEYS;
     const next = ALL_FIELD_KEYS.filter((x) => (x === k ? !cur.includes(k) : cur.includes(x)));
@@ -2050,7 +2057,9 @@ export default function App() {
           <>
             {(() => {
               const parts = [chain.own, ...chain.elements.map((e) => e.result)];
-              const eases = parts.flatMap((r) => r.eases).filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i && e.min !== null && e.max !== null && e.min < e.max);
+              const eases = parts.flatMap((r) => r.eases)
+                .filter((e, i, a) => a.findIndex((x) => x.name === e.name) === i && e.min !== null && e.max !== null && e.min < e.max)
+                .filter((e) => !userView || isMarked(e.name)); // «глазами пользователя» — только помеченные
               const allows = parts.flatMap((r) => r.allowances).filter((x, i, a) => x.name !== "seam_allowance" && a.findIndex((y) => y.name === x.name) === i);
               const specs = parts.flatMap((r) => r.specs ?? []);
               const seamMax = parts.flatMap((r) => r.allowances).find((x) => x.name === "seam_allowance")?.max ?? 10;
@@ -2066,9 +2075,10 @@ export default function App() {
                   {eases.map((e) => (
                     <div key={e.name} data-script-ease={e.name} style={{ display: "flex", gap: 6, alignItems: "center" }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <NumberField label={e.title + (e.unit ? ", " + e.unit : "")} code={`${(e.min ?? 0).toFixed(1)}…${(e.max ?? 0).toFixed(1)}`} hint={`от ${(e.min ?? 0).toFixed(2)} до ${(e.max ?? 0).toFixed(2)}${e.pattern !== null ? "; участок без прибавки " + e.pattern.toFixed(1) : ""}`}
-                          value={Math.round((e.value ?? 0) * 100) / 100}
-                          onChange={(v) => setE(e.name, Math.min(e.max ?? v, Math.max(e.min ?? v, v)))} />
+                        <NumberField label={e.title + (e.unit ? ", " + e.unit : "")} code={userView ? undefined : `${(e.min ?? 0).toFixed(1)}…${(e.max ?? 0).toFixed(1)}`} hint={userView ? undefined : `от ${(e.min ?? 0).toFixed(1)} до ${(e.max ?? 0).toFixed(1)}${e.pattern !== null ? "; участок без прибавки " + e.pattern.toFixed(1) : ""}`}
+                          value={Math.round((e.value ?? 0) * 10) / 10}
+                          onChange={(v) => setE(e.name, Math.min(e.max ?? v, Math.max(e.min ?? v, v)))}
+                          mark={userView ? undefined : markOf(e.name)} />
                       </div>
                       {reset(e) && <button onClick={() => setE(e.name, null)} title="Вернуть значение по умолчанию" style={{ fontSize: 11 }}>↺</button>}
                     </div>
