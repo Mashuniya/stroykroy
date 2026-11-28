@@ -349,21 +349,17 @@ export function writePiece(spec: PieceSpec): Piece {
     }
     inner.push(mk);
   }
-  // надсечки. Без припуска — короткая засечка наружу от контура (как раньше).
-  // С припуском — высечка-галочка на линии раскроя напротив точки: глубина — половина припуска, но не больше 0,5 см
-  // (широкий припуск, например подгиб, — тоже 0,5), раствор узкий. Ставятся напротив заданных надсечек, меток на контуре
-  // и концов внутренних линий, которые выходят на контур (линия кармана, талии, сгиба…). На углах контура не ставятся.
+  // надсечки. Без припуска — короткая засечка наружу от контура.
+  // С припуском — высечка-галочка на линии раскроя напротив точки: глубина — половина припуска, но не больше 0,5 см,
+  // раствор узкий. Ставятся напротив заданных в алгоритме надсечек и меток, которые стоят на контуре.
+  // Концы внутренних линий и углы контура надсечку НЕ дают: у горловины, плеча и бокового шва точка и так видна
+  // по самому контуру, а от концов линий надсечки вылезали в случайных местах и несимметрично (см. правку 28.11).
   const notches: Polyline[] = [];
   const cands: Point[] = [...(spec.notches ?? [])];
   if (allowance) {
     const ON = 0.2; // кривые (пройма, горловина) в контуре — ломаной, точка на кривой может отстоять от неё на 1–2 мм
     const onContour = (p: Point) => dist2(nearestOnContour(v, p).pt, p) < ON;
     for (const m of markCenters) if (onContour(m)) cands.push(m);
-    for (const l of inner.slice(0, innerLineCount)) {
-      const pts = l.points;
-      if (pts.length < 2) continue;
-      for (const e of [pts[0], pts[pts.length - 1]]) if (onContour(e)) cands.push(e);
-    }
   }
   const turn = (i: number) => {
     const p0 = v[(i + v.length - 1) % v.length], p1 = v[i], p2 = v[(i + 1) % v.length];
@@ -383,9 +379,11 @@ export function writePiece(spec: PieceSpec): Piece {
       continue;
     }
     if (placed.some((q) => dist2(q, pt) < 0.3)) continue; // уже есть рядом
-    // на углу контура (плечо, низ бокового шва…) не ставим
-    const vi = v.findIndex((q) => dist2(q, pt) < 0.1);
-    if (vi >= 0 && turn(vi) > 25) continue;
+    // у угла контура (плечо, горловина, низ бокового шва…) надсечку не ставим: там и без неё видно, где сшивать
+    const CORNER = 0.6;
+    let nearCorner = false;
+    for (let i = 0; i < v.length && !nearCorner; i++) if (dist2(v[i], pt) < CORNER && turn(i) > 25) nearCorner = true;
+    if (nearCorner) continue;
     const t = Math.max(0, Math.min(1, dist2(a, pt) / L));
     const aLocal = ea[edge][0] + (ea[edge][1] - ea[edge][0]) * t;
     if (aLocal < 0.05) continue; // здесь припуска нет (сгиб) — высечка не нужна
@@ -397,7 +395,7 @@ export function writePiece(spec: PieceSpec): Piece {
     const ux = (cb.x - ca.x) / cl, uy = (cb.y - ca.y) / cl; // вдоль линии раскроя
     const inx = -uy, iny = ux; // внутрь детали (обход по часовой)
     const depth = Math.min(aLocal / 2, 0.5);
-    const half = Math.min(0.15, depth * 0.4); // узкий раствор
+    const half = 0.08; // раствор галочки: 0,16 см по устью — узкая засечка, а не треугольник
     const c = cut.pt;
     notches.push(polyline({ x: c.x - ux * half, y: c.y - uy * half }, { x: c.x + inx * depth, y: c.y + iny * depth }, { x: c.x + ux * half, y: c.y + uy * half }));
     placed.push(pt);
