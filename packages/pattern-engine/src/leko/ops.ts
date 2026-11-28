@@ -16,6 +16,16 @@ export const SQRT = Math.sqrt;
 export const SQR = (x: number) => x * x;
 export const TRUNC = Math.trunc;
 
+/**
+ * Значение в надписи на лекале: числа округляются до 0,1 см (33.58001147851077 → 33.6),
+ * иначе на детали печатается «Длина резинки горловины 33.58001147851077 см».
+ * Не число (строка, отметка, undefined) — как есть, пустое — пустая строка.
+ */
+export function textValue(v: unknown): string {
+  if (typeof v === "number") return Number.isFinite(v) ? String(Math.round(v * 10) / 10) : "";
+  return v === undefined || v === null ? "" : String(v);
+}
+
 // ========== point ==========
 export function point(x: number, y: number): Point {
   return { x, y };

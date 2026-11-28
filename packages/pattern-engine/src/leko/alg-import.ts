@@ -1081,6 +1081,7 @@ class Gen {
       case "сплайн_д": return `lekoSplineLength(${all()}${c.bracket ? ", " + c.bracket : ""})`;
       case "нарисовать_текст": return `drawText(${all()})`;
       case "userInputs": return `userInputs(${this.userInputsArg(a)})`; // пометка «что показывать пользователю» из .rb проходит в скрипт как есть
+      case "textValue": return `textValue(${all()})`; // число в надписи на лекале округляется до 0,1 см (см. ops.textValue)
       default:
         if (CMP[c.name]) return `${CMP[c.name]}(${all()})`;
         if (MATH.has(c.name)) return `${c.name}(${all()})`;

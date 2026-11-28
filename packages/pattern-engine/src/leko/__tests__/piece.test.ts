@@ -1,4 +1,5 @@
 import { point, label, reverseLine, segment } from "../ops.js";
+import { textValue } from "../ops.js";
 import { writePiece, isPiece, pieceKeys } from "../piece.js";
 import { runLekoScript } from "../script-runner.js";
 import { rbToScript } from "../rb-import.js";
@@ -159,6 +160,15 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   assert(byComment.script.includes('userInputs(["rz18", "rz19"])'), "пометка комментарием «# userInputs: rz18, rz19» становится списком в скрипте");
   const commentRun = runLekoScript(byComment.script, DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES);
   assert(commentRun.ошибка === null && JSON.stringify(commentRun.userInputs) === '["rz18","rz19"]', "пометка комментарием доходит до движка");
+}
+
+// --- надписи на лекалах: длина в подписи печатается с точностью до 0,1 см ---
+{
+  assert(textValue(33.58001147851077) === "33.6" && textValue(164) === "164" && textValue("шов") === "шов" && textValue(undefined) === "", "textValue: числа округляются до 0,1, строки не портятся");
+  const r = rbToScript('дл = 33.58001147851077\nт = нарисовать_текст("NECKLINE ELASTIC LENGHT{CmAsInch(дл)} ({дл}) cm", точка(0, 0), 0.6, 0.6, 0)\n', { title: "тест.rb", inputsAsConstants: true });
+  assert(r.script.includes("textValue("), "надпись с размером подставляет значение через textValue (иначе на лекале 33.58001147851077)");
+  const run2 = runLekoScript(r.script, DEFAULT_MEASUREMENTS_W_164_96_104, DEFAULT_EASES);
+  assert(run2.ошибка === null, `скрипт с надписью выполняется без ошибок${run2.ошибка ? ": " + run2.ошибка.message : ""}`);
 }
 
 if (failed) { throw new Error("Есть провалившиеся проверки (см. вывод выше)."); }

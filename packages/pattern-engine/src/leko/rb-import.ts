@@ -313,7 +313,8 @@ function normName(v: string): string {
 
 /**
  * Надписи на деталях — по-русски. В нарисовать_текст("…") английская служебная надпись заменяется переводом;
- * надпись с размером «HEM {CmAsInch(hem)} ({hem}) cm» становится выражением "Подгиб " + hem + " см" (дюймы не пишем).
+ * надпись с размером «HEM {CmAsInch(hem)} ({hem}) cm» становится выражением "Подгиб " + textValue(hem) + " см"
+ * (дюймы не пишем, число округляется до 0,1 см — иначе на лекале печатается 33.58001147851077).
  * Меняются только токены для перевода — исходный файл и номера строк не трогаются.
  */
 function translateTexts<T extends Tok>(toks: T[]): T[] {
@@ -332,7 +333,8 @@ function translateTexts<T extends Tok>(toks: T[]): T[] {
       const mk = (tt: Tok["t"], vv: string): T => ({ ...t, t: tt, v: vv, comments: [] });
       out.push({ ...t, v: pre[1] + " " });
       out.push(mk("p", "+"));
-      out.push(/^[\d.]+$/.test(v) ? mk("num", v) : mk("id", v));
+      const val = /^[\d.]+$/.test(v) ? mk("num", v) : mk("id", v);
+      out.push(mk("id", "textValue"), mk("p", "("), val, mk("p", ")"));
       out.push(mk("p", "+"));
       out.push(mk("str", " см"));
       continue;
