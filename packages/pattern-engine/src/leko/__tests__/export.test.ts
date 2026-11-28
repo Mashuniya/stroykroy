@@ -120,26 +120,28 @@ const PTCM = 72 / 2.54;
   // большая деталь → мозаика A4: рамки листов стыкуются без нахлёста, печатаются все листы сетки (пустые помечены)
   const big = writePiece({ name: "BIG", contour: [point(0, 0), point(50, 0), point(50, 80), point(0, 80)], allowance: 1 });
   const r = readPdf(exportPdfA4([big], {}));
-  // поле 1 см: область 19×27.7 без нахлёста; габарит 52×82 → ceil(52/19)=3, ceil(82/27.7)=3 → сетка 3×3 = 9 листов
-  assert(r.pages === 9 && r.mediaBoxes.every(([w, h]) => near(w, 595.28, 0.05) && near(h, 841.89, 0.05)), `PDF A4: деталь 50×80 см → ${r.pages} листов формата A4 (сетка 3×3)`);
+  // поле 1 см: область 19×27.7 без нахлёста; габарит 52×82 → ceil(52/19)=3, ceil(82/27.7)=3 → сетка 3×3 = 9 листов + схема сборки первой
+  assert(r.pages === 10 && r.mediaBoxes.every(([w, h]) => near(w, 595.28, 0.05) && near(h, 841.89, 0.05)), `PDF A4: деталь 50×80 см → ${r.pages} листов формата A4 (схема + сетка 3×3)`);
   assert(r.offsets.every((off, i) => r.text.slice(off).startsWith(`${i + 1} 0 obj`)), "PDF A4: таблица xref согласована");
-  assert(r.text.includes("List 1-1 - str. 1 iz 9") && r.text.includes("List 3-3 - str. 9 iz 9"), "PDF A4: листы подписаны «List 1-1 - str. 1 iz 9» … «List 3-3 - str. 9 iz 9»");
-  assert(r.text.includes("List 2-2 ") && r.text.includes("PUSTOY LIST"), "PDF A4: пустая средняя клетка 2-2 не пропущена, а помечена «PUSTOY LIST»");
-  assert((r.text.match(/10 sm po shirine \\\(pechat 100%\\\)/g) ?? []).length === 9, "PDF A4: на каждом листе есть контрольная линия 10 см");
+  assert(r.text.includes("Skhema sborki"), "PDF A4: первый лист — схема сборки, по ней видно весь чертёж и сетку листов");
+  assert(r.text.includes("List 1-1") && r.text.includes("str. 2 iz 10") && r.text.includes("List 3-3") && r.text.includes("str. 10 iz 10"), "PDF A4: листы подписаны «List 1-1 - str. 2 iz 10» … «List 3-3 - str. 10 iz 10»");
+  assert(r.text.includes("List 2-2") && r.text.includes("pusto"), "PDF A4: пустая средняя клетка 2-2 не пропущена, а помечена «пусто»");
+  assert((r.text.match(/10 sm po shirine \\\(pechat 100%\\\)/g) ?? []).length === 9, "PDF A4: на каждом листе есть контрольная линия 10 см (на схеме сборки её нет)");
 
   const L = writePiece({ name: "L", contour: [point(0, 0), point(60, 0), point(60, 10), point(10, 10), point(10, 70), point(0, 70)], allowance: 0 });
   const rl = readPdf(exportPdfA4([L], {}));
-  assert(rl.pages === 4 * 3, `PDF A4: Г-образная деталь — все листы сетки без дыр (${rl.pages} из 12 клеток)`);
+  assert(rl.pages === 4 * 3 + 1, `PDF A4: Г-образная деталь — все листы сетки без дыр (${rl.pages - 1} из 12 клеток) и схема сборки`);
 
   const small = readPdf(exportPdfA4([sq("S", 10)], {}));
   assert(small.pages === 1, "PDF A4: маленькая деталь — один лист");
+  assert(!small.text.includes("Skhema sborki"), "PDF A4: один лист — схема сборки не нужна, не добавляется");
 }
 {
   // листы A3 и A0: размер страниц и число листов
   const big = writePiece({ name: "BIG", contour: [point(0, 0), point(50, 0), point(50, 80), point(0, 80)], allowance: 1 });
   const a3 = readPdf(exportPdfA3([big], {}));
   // A3 = 29.7×42 см, поле 1 см → область 27.7×40; шаг 26.7×39; габарит 52×82 → 2×3 клеток
-  assert(a3.pages >= 4 && a3.pages <= 6 && a3.mediaBoxes.every(([w, h]) => near(w, 841.89, 0.05) && near(h, 1190.55, 0.05)), `PDF A3: деталь 50×80 см → ${a3.pages} листов формата A3`);
+  assert(a3.pages >= 5 && a3.pages <= 7 && a3.mediaBoxes.every(([w, h]) => near(w, 841.89, 0.05) && near(h, 1190.55, 0.05)), `PDF A3: деталь 50×80 см → ${a3.pages} листов формата A3 (со схемой сборки)`);
   const a0 = readPdf(exportPdfA0([big], {}));
   assert(a0.pages === 1 && near(a0.mediaBoxes[0][0], 2383.94, 0.05) && near(a0.mediaBoxes[0][1], 3370.39, 0.05), "PDF A0: деталь 50×80 см помещается на одном листе формата A0");
 }

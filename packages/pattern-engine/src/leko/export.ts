@@ -1066,17 +1066,18 @@ function rulerVOps(x: number, yTop: number, kit: FontKit): string {
 }
 
 /** Крупный бледный знак по диагонали листа в трёх местах: виден на любом фрагменте, лежит под чертежом. */
-function stampOps(w: number, h: number, text: string | undefined, kit: FontKit): string {
+function stampOps(w: number, h: number, text: string | undefined, kit: FontKit, light = false): string {
   if (!text) return "";
   const ang = Math.atan2(h, w) * 0.9; // вдоль диагонали листа
   const c = Math.cos(ang), sn = Math.sin(ang);
-  const size = Math.max(14, Math.min(48, (Math.hypot(w, h) * 0.8) / Math.max(1, kit.width(true, text, 1))));
+  const k = light ? 0.7 : 0.85; // на схеме сборки знак бледнее и мельче: там важнее сам чертёж
+  const size = Math.max(14, Math.min(48, (Math.hypot(w, h) * 0.8) / Math.max(1, kit.width(true, text, 1)))) * k;
   const half = kit.width(true, text, size) / 2;
   const out: string[] = [];
   for (const fy of [0.2, 0.5, 0.8]) {
     const cx = w / 2, cy = h * fy;
     const x = cx - half * c + size * 0.3 * sn, y = cy - half * sn - size * 0.3 * c;
-    out.push(`q 0.86 g BT /F2 ${num(size)} Tf ${c.toFixed(4)} ${sn.toFixed(4)} ${(-sn).toFixed(4)} ${c.toFixed(4)} ${num(x)} ${num(y)} Tm ${kit.show(true, text)} ET Q`);
+    out.push(`q ${light ? "0.93" : "0.9"} g BT /F2 ${num(size)} Tf ${c.toFixed(4)} ${sn.toFixed(4)} ${(-sn).toFixed(4)} ${c.toFixed(4)} ${num(x)} ${num(y)} Tm ${kit.show(true, text)} ET Q`);
   }
   return out.join("\n");
 }
@@ -1340,6 +1341,107 @@ export const PDF_SHEETS = {
 } as const;
 export type PdfSheet = keyof typeof PDF_SHEETS;
 
+/** Круг радиусом r вокруг (cx, cy) четырьмя кривыми: для номера детали на схеме сборки. */
+function circleOps(cx: number, cy: number, r: number): string {
+  const k = 0.5523 * r;
+  return [
+    `${num(cx + r)} ${num(cy)} m`,
+    `${num(cx + r)} ${num(cy + k)} ${num(cx + k)} ${num(cy + r)} ${num(cx)} ${num(cy + r)} c`,
+    `${num(cx - k)} ${num(cy + r)} ${num(cx - r)} ${num(cy + k)} ${num(cx - r)} ${num(cy)} c`,
+    `${num(cx - r)} ${num(cy - k)} ${num(cx - k)} ${num(cy - r)} ${num(cx)} ${num(cy - r)} c`,
+    `${num(cx + k)} ${num(cy - r)} ${num(cx + r)} ${num(cy - k)} ${num(cx + r)} ${num(cy)} c`,
+  ].join(" ");
+}
+
+/** Разбивка строки по словам под ширину в пунктах (для пояснений на схеме сборки). */
+function wrapText(kit: FontKit, bold: boolean, s: string, size: number, width: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const word of s.split(/\s+/)) {
+    if (!word) continue;
+    if (cur && kit.width(bold, cur + " " + word, size) > width) { out.push(cur); cur = word; }
+    else cur = cur ? cur + " " + word : word;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * Первый лист PDF по листам — схема сборки: весь чертёж уменьшенно, с сеткой листов и их номерами.
+ * Без него на первом листе виден только кусок детали, и непонятно, что это за изделие и как листы склеиваются.
+ */
+function overviewPage(placed: Placed[], opts: ExportOptions, g: {
+  PW: number; PH: number; nx: number; ny: number; tw: number; th: number; x0: number; y0: number;
+  sheets: number; sheet: PdfSheet; empty: boolean[][];
+}, kit: FontKit): { w: number; h: number; content: string } {
+  const { PW, PH, nx, ny } = g;
+  const mg = 1 * PT;
+  const o: string[] = [stampOps(PW, PH, opts.stamp, kit, true)];
+  const head = `Схема сборки${opts.title ? " · " + opts.title : ""}`;
+  o.push(`q 0 0 0 rg ${txt(kit, true, 15, mg, PH - mg - 18, head)} Q`);
+  const sub = `Листов ${g.sheets} по ${g.sheet}: ${nx} в ряд, ${ny} ${ny === 1 ? "ряд" : "ряда"}. Клетка = один лист, его номер «строка-столбец» напечатан на самом листе.`
+    + (opts.size ? ` Размер ${opts.size}.` : "");
+  const subLines = wrapText(kit, false, sub, 9.5, PW - 2 * mg);
+  subLines.forEach((line, i) => o.push(`q 0.35 g ${txt(kit, false, 9.5, mg, PH - mg - 32 - i * 11, line)} Q`));
+
+  // пояснения под схемой (считаются до геометрии: от их числа зависит, сколько места остаётся чертежу)
+  const lines: string[] = [placed.map((p, i) => `${i + 1} — ${p.name}`).join(" · ")];
+  lines.push("Печать: масштаб 100% (не «по размеру страницы»), поля не отключать — иначе склейка не совпадёт.");
+  lines.push("Склейка: клейте по рамке — линии рамок соседних листов должны совпасть, детали на стыке не перекрываются.");
+  lines.push("Пустые клетки — листы без чертежа, печатать их не обязательно. Этот лист — справочный, в склейке не участвует.");
+  const legend = lines.flatMap((line) => wrapText(kit, false, line, 9.5, PW - 2 * mg));
+  const legendH = legend.length * 11.5;
+
+  const boxX = mg, boxW = PW - 2 * mg;
+  const boxTop = PH - mg - 34 - subLines.length * 11;
+  const boxBot = mg + 8;
+  const boxH = Math.max(60, boxTop - boxBot);
+  const GW = nx * g.tw, GH = ny * g.th;
+  // под пояснения оставляем их высоту: схема не должна выдавить текст за нижний край
+  const s = Math.min(boxW / GW, Math.max(120, boxH - 26 - legendH) / GH), wPt = GW * s, hPt = GH * s;
+  // чертёж с пояснениями — одним блоком по центру свободного места: сверху заголовок, снизу поле
+  const blockH = hPt + 26 + legendH;
+  const X = boxX + (boxW - wPt) / 2, Ytop = boxTop - Math.max(0, (boxH - blockH) / 2);
+  const toP = (p: Point): [number, number] => [X + (p.x - g.x0) * s, Ytop - (p.y - g.y0) * s];
+
+  // детали: светлая заливка своим цветом и контур по цвету детали
+  for (const p of placed) {
+    const [r, gr, b] = rgb(p.color);
+    const tint = (c: number) => 1 - (1 - c) * 0.2;
+    const pts = (p.allowance ?? p.outline).map(toP);
+    if (pts.length < 3) continue;
+    const path = pts.map(([x, y], i) => `${num(x)} ${num(y)} ${i === 0 ? "m" : "l"}`).join(" ") + " h";
+    o.push(`q ${num(tint(r))} ${num(tint(gr))} ${num(tint(b))} rg ${num(r)} ${num(gr)} ${num(b)} RG 0.6 w ${path} B Q`);
+  }
+  // сетка листов и их номера
+  const grid: string[] = [];
+  for (let c = 1; c < nx; c++) { const x = X + c * g.tw * s; grid.push(`${num(x)} ${num(Ytop)} m ${num(x)} ${num(Ytop - hPt)} l`); }
+  for (let r = 1; r < ny; r++) { const y = Ytop - r * g.th * s; grid.push(`${num(X)} ${num(y)} m ${num(X + wPt)} ${num(y)} l`); }
+  if (grid.length) o.push(`q 0.55 G 0.7 w [3 2] 0 d ${grid.join(" ")} S Q`);
+  o.push(`q 0.2 G 0.9 w ${num(X)} ${num(Ytop - hPt)} ${num(wPt)} ${num(hPt)} re S Q`);
+  for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
+    const t = `Лист ${r + 1}-${c + 1}${g.empty[r]?.[c] ? " · пусто" : ""}`;
+    o.push(`q 0.45 g ${txt(kit, false, 7.5, X + c * g.tw * s + 3, Ytop - r * g.th * s - 9, t)} Q`);
+  }
+  // номера деталей — те же, что в списке под схемой
+  const R = Math.max(5, Math.min(9, s * 0.9));
+  placed.forEach((p, i) => {
+    const [r2, gr2, b2] = rgb(p.color);
+    const [x, y] = toP(p.center);
+    const no = String(i + 1), size = R * 1.25;
+    o.push(`q ${num(r2)} ${num(gr2)} ${num(b2)} rg ${circleOps(x, y, R)} f Q`);
+    o.push(`q 1 g ${txt(kit, true, size, x - kit.width(true, no, size) / 2, y - size * 0.35, no)} Q`);
+  });
+
+  // пояснения сразу под схемой
+  let y = Ytop - hPt - 20;
+  for (const part of legend) {
+    o.push(`q 0.25 g ${txt(kit, false, 9.5, mg, y - 9.5, part)} Q`);
+    y -= 11.5;
+  }
+  return { w: PW, h: PH, content: o.join("\n") };
+}
+
 /** PDF по листам заданного формата: детали в натуральную величину, лист за листом, рамка листа — линия склейки; печатаются все листы сетки. */
 export function exportPdfSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOptions = {}): Uint8Array {
   const kit = new FontKit(opts.font);
@@ -1366,32 +1468,43 @@ export function exportPdfSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOp
     tiles.push({ r, c, empty: !hits(tx, ty, tx + tw, ty + th) });
   }
   const total = tiles.length;
-  const pages = tiles.map(({ r, c, empty }, idx) => {
+  // один лист — схема сборки не нужна; несколько — первый лист показывает весь чертёж и сетку листов
+  const withOverview = total > 1;
+  const pageTotal = total + (withOverview ? 1 : 0);
+  const pageNo = (idx: number) => idx + (withOverview ? 2 : 1);
+  const emptyGrid: boolean[][] = Array.from({ length: ny }, (_, r) => Array.from({ length: nx }, (_, c) => tiles[r * nx + c]?.empty ?? true));
+  const sheetPages = tiles.map(({ r, c, empty }, idx) => {
     const tx = x0 + c * (tw - overlap), ty = y0 + r * (th - overlap);
     const toPage: ToPage = (p) => [mgPt + (p.x - tx) * PT, PH - mgPt - (p.y - ty) * PT];
     const clip = `q ${num(mgPt)} ${num(mgPt)} ${num(tw * PT)} ${num(th * PT)} re W n`;
     const frame = `q 0.6 G 0.4 w ${num(mgPt)} ${num(mgPt)} ${num(tw * PT)} ${num(th * PT)} re S Q`;
-    const label = `Лист ${r + 1}-${c + 1} · стр. ${idx + 1} из ${total} · ${opts.title ?? "СтройКрой"} · печатать в масштабе 100%${empty ? " · ПУСТОЙ ЛИСТ: чертежа нет, можно не печатать" : ""}`;
-    const arrows: string[] = [];
-    const AS = 14;
-    if (c < nx - 1) arrows.push(txt(kit, true, AS, PW - mgPt - 8 - kit.width(true, `→ ${r + 1}-${c + 2}`, AS), PH / 2, `→ ${r + 1}-${c + 2}`));
-    if (c > 0) arrows.push(txt(kit, true, AS, mgPt + 2, PH / 2, `← ${r + 1}-${c}`));
-    if (r < ny - 1) arrows.push(txt(kit, true, AS, PW / 2 - 20, mgPt - 16, `↓ ${r + 2}-${c + 1}`));
-    if (r > 0) arrows.push(txt(kit, true, AS, PW / 2 - 20, PH - mgPt + 6, `↑ ${r}-${c + 1}`));
-    // крупный бледный номер страницы и «Лист строка-столбец» под чертежом
-    const bigNo = String(idx + 1), bigSize = Math.min(PW, PH) * 0.45;
-    const bigX = PW / 2 - kit.width(true, bigNo, bigSize) / 2, bigY = PH / 2 - bigSize * 0.1;
-    const sheetTxt = `Лист ${r + 1}-${c + 1}`, sheetSize = Math.min(PW, PH) * 0.09;
-    const pageStamp = `q 0.88 g ${txt(kit, true, bigSize, bigX, bigY, bigNo)} ${txt(kit, true, sheetSize, PW / 2 - kit.width(true, sheetTxt, sheetSize) / 2, bigY - sheetSize * 1.4, sheetTxt)} Q`;
+    // подсказки «куда какой лист» — в полях, а не поверх чертежа: на 1-м листе и так не видно, что это
+    const NAV = 9;
+    const navGray = 0.45;
+    const horiz = [c > 0 ? `← ${r + 1}-${c}` : "", c < nx - 1 ? `${r + 1}-${c + 2} →` : ""].filter(Boolean).join("   ");
+    const vert = [r > 0 ? `↑ ${r}-${c + 1}` : "", r < ny - 1 ? `↓ ${r + 2}-${c + 1}` : ""].filter(Boolean).join("   ");
+    const vertW = vert ? kit.width(true, vert, NAV) : 0;
+    const labelParts = [`Лист ${r + 1}-${c + 1}`, `стр. ${pageNo(idx)} из ${pageTotal}`, "печатать 100%", empty ? "пусто, можно не печатать" : "", opts.title ?? ""];
+    const labelMax = PW - 2 * mgPt - (vertW ? vertW + 16 : 0);
+    let label = labelParts.filter(Boolean).join(" · ");
+    while (kit.width(true, label, 10) > labelMax && labelParts.length > 3) { labelParts.splice(labelParts.length - 1, 1); label = labelParts.filter(Boolean).join(" · "); }
+    const navOps = [horiz ? txt(kit, true, NAV, PW - mgPt - kit.width(true, horiz, NAV), mgPt - 13, horiz) : "", vert ? txt(kit, true, NAV, PW - mgPt - vertW, PH - mgPt + 6, vert) : ""].filter(Boolean).join(" ");
+    // крупный бледный номер страницы: помогает найти лист в стопке, но не спорит с чертежом
+    const bigNo = String(pageNo(idx)), bigSize = Math.min(PW, PH) * 0.3;
+    const bigX = PW / 2 - kit.width(true, bigNo, bigSize) / 2, bigY = PH / 2 - bigSize * 0.35;
+    const pageStamp = `q 0.94 g ${txt(kit, true, bigSize, bigX, bigY, bigNo)} Q`;
     const content = [
       stampOps(PW, PH, opts.stamp, kit), pageStamp, clip, drawOps(placed, toPage, kit, opts.seamLine !== false, opts.mono === true), "Q", frame,
       `q 0.3 g ${txt(kit, true, 10, mgPt, PH - mgPt + 16, label)} Q`,
-      `q 0.3 g ${arrows.join(" ")} Q`,
+      navOps ? `q ${num(navGray)} g ${navOps} Q` : "",
       rulerOps(mgPt, 8, kit),
       rulerVOps(PW - 20, PH - mgPt - 6, kit),
-    ].join("\n");
+    ].filter(Boolean).join("\n");
     return { w: PW, h: PH, content };
   });
+  const pages = withOverview
+    ? [overviewPage(placed, opts, { PW, PH, nx, ny, tw, th, x0, y0, sheets: total, sheet, empty: emptyGrid }, kit), ...sheetPages]
+    : sheetPages;
   return buildPdf(pages, opts.title ?? "StroyKroy", kit);
 }
 
