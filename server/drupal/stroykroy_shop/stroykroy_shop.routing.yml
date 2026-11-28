@@ -124,3 +124,11 @@ stroykroy_shop.files_report:
     _title: 'Заказы без файлов лекал'
   requirements:
     _permission: 'administer commerce_order'
+
+stroykroy_shop.rebuild_form:
+  path: '/admin/commerce/stroykroy-rebuild'
+  defaults:
+    _form: '\Drupal\stroykroy_shop\Form\RebuildFilesForm'
+    _title: 'Пересобрать файлы заказа'
+  requirements:
+    _permission: 'administer commerce_order'

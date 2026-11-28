@@ -16,3 +16,10 @@ stroykroy_shop.files_report:
   route_name: stroykroy_shop.files_report
   parent: system.admin_config
   weight: 52
+
+stroykroy_shop.rebuild_form:
+  title: 'Пересобрать файлы заказа'
+  description: 'Построить файлы лекал заказа заново по номеру заказа'
+  route_name: stroykroy_shop.rebuild_form
+  parent: system.admin_config
+  weight: 53
