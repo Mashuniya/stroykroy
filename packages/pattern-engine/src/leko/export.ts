@@ -1378,11 +1378,14 @@ function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   const mg = 1 * PT;
   const o: string[] = [stampOps(PW, PH, opts.stamp, kit, true)];
   const head = `Схема сборки${opts.title ? " · " + opts.title : ""}`;
-  o.push(`q 0 0 0 rg ${txt(kit, true, 15, mg, PH - mg - 18, head)} Q`);
+  // длинное название изделия переносим, а не обрезаем краем страницы
+  const headLines = wrapText(kit, true, head, 15, PW - 2 * mg);
+  headLines.forEach((line, i) => o.push(`q 0 0 0 rg ${txt(kit, true, 15, mg, PH - mg - 18 - i * 18, line)} Q`));
   const sub = `Листов ${g.sheets} по ${g.sheet}: ${nx} в ряд, ${ny} ${ny === 1 ? "ряд" : "ряда"}. Клетка = один лист, его номер «строка-столбец» напечатан на самом листе.`
     + (opts.size ? ` Размер ${opts.size}.` : "");
   const subLines = wrapText(kit, false, sub, 9.5, PW - 2 * mg);
-  subLines.forEach((line, i) => o.push(`q 0.35 g ${txt(kit, false, 9.5, mg, PH - mg - 32 - i * 11, line)} Q`));
+  const subTop = PH - mg - 18 - headLines.length * 18 - 4;
+  subLines.forEach((line, i) => o.push(`q 0.35 g ${txt(kit, false, 9.5, mg, subTop - i * 11, line)} Q`));
 
   // пояснения под схемой (считаются до геометрии: от их числа зависит, сколько места остаётся чертежу)
   const lines: string[] = [placed.map((p, i) => `${i + 1} — ${p.name}`).join(" · ")];
@@ -1393,7 +1396,7 @@ function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   const legendH = legend.length * 11.5;
 
   const boxX = mg, boxW = PW - 2 * mg;
-  const boxTop = PH - mg - 34 - subLines.length * 11;
+  const boxTop = subTop - subLines.length * 11 - 8;
   const boxBot = mg + 8;
   const boxH = Math.max(60, boxTop - boxBot);
   const GW = nx * g.tw, GH = ny * g.th;
@@ -1404,14 +1407,17 @@ function overviewPage(placed: Placed[], opts: ExportOptions, g: {
   const X = boxX + (boxW - wPt) / 2, Ytop = boxTop - Math.max(0, (boxH - blockH) / 2);
   const toP = (p: Point): [number, number] => [X + (p.x - g.x0) * s, Ytop - (p.y - g.y0) * s];
 
-  // детали: светлая заливка своим цветом и контур по цвету детали
+  // детали — как в полном размере: линия раскроя (с припуском, если он есть) тонко, шов толще, заливка светлая
   for (const p of placed) {
     const [r, gr, b] = rgb(p.color);
     const tint = (c: number) => 1 - (1 - c) * 0.2;
-    const pts = (p.allowance ?? p.outline).map(toP);
-    if (pts.length < 3) continue;
-    const path = pts.map(([x, y], i) => `${num(x)} ${num(y)} ${i === 0 ? "m" : "l"}`).join(" ") + " h";
-    o.push(`q ${num(tint(r))} ${num(tint(gr))} ${num(tint(b))} rg ${num(r)} ${num(gr)} ${num(b)} RG 0.6 w ${path} B Q`);
+    const poly = (pts: Point[]) => pts.map((q): [number, number] => toP(q)).map(([x, y], i) => `${num(x)} ${num(y)} ${i === 0 ? "m" : "l"}`).join(" ") + " h";
+    const cut = p.allowance && p.allowance.length >= 3 ? p.allowance : null;
+    if (cut) o.push(`q ${num(tint(r))} ${num(tint(gr))} ${num(tint(b))} rg ${num(r)} ${num(gr)} ${num(b)} RG 0.6 w ${poly(cut)} B Q`);
+    if (p.outline.length >= 3) {
+      const fill = cut ? "" : `q ${num(tint(r))} ${num(tint(gr))} ${num(tint(b))} rg ${poly(p.outline)} f Q `;
+      o.push(`${fill}q ${num(r)} ${num(gr)} ${num(b)} RG 1 w ${poly(p.outline)} S Q`);
+    }
   }
   // сетка листов и их номера
   const grid: string[] = [];

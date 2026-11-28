@@ -63,12 +63,12 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   assert(near(n[0].y, -1, 1e-6) && near(n[2].y, -1, 1e-6), "края галочки лежат на линии раскроя (припуск 1 см → y=-1)");
   assert(near(n[1].x, 5, 1e-6) && near(n[1].y, -0.5, 1e-6), `вершина галочки внутри на 0,5 см, получили (${n[1].x.toFixed(2)}, ${n[1].y.toFixed(2)})`);
 }
-// --- надсечка не ставится у угла контура и от конца внутренней линии ---
+// --- надсечка не ставится у угла контура, но ставится напротив конца внутренней линии ---
 {
   const corner = writePiece({ name: "C", contour: [A, B, C, D], allowance: 1, notches: [point(0, 0)] });
   assert(corner.notches.length === 0, "у угла контура (плечо, горловина) надсечки нет");
   const lineEnd = writePiece({ name: "L", contour: [A, B, C, D], allowance: 1, inner: [[point(5, 5), point(5, 0)]] });
-  assert(lineEnd.notches.length === 0, "конец внутренней линии, выходящий на контур, надсечку больше не даёт");
+  assert(lineEnd.notches.length === 1, "конец внутренней линии, выходящий на контур, даёт надсечку");
   const mark = writePiece({ name: "M", contour: [A, B, C, D], allowance: 1, marks: [[4, 0, 1, 0, point(5, 0)]] });
   assert(mark.notches.length === 1, "надсечка ставится напротив метки, стоящей на контуре");
 }
