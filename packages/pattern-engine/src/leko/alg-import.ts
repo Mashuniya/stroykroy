@@ -823,11 +823,20 @@ function optMeta(infoKey: string, an: Analysis, anKey: string, titleFallback?: s
   const nums = new Set<number>();
   const own = new Set<number>(an.eqConsts.get(anKey) ?? []); // значения, которые алг сам проверяет в условиях
   if (an.optDefaults.has(anKey)) own.add(an.optDefaults.get(anKey)!);
-  for (const v of info?.values ?? []) { if (Array.isArray(v)) lab[v[0]] = v[1]; if (!own.size) nums.add(Array.isArray(v) ? v[0] : v); }
+  // Все объявленные варианты опции + те, что алгоритм проверяет в условиях. Раньше объявленные
+  // добавлялись, только если алгоритм не проверял ни одного значения: у «Растяжимости ткани»
+  // оставалось 2 варианта из 5, у «Посадки» — 1 из 3.
+  for (const v of info?.values ?? []) {
+    const n = Array.isArray(v) ? v[0] : v;
+    if (Array.isArray(v)) lab[n] = v[1];
+    nums.add(n);
+  }
   if (Object.keys(lab).length || info?.values) {
     for (const c of own) nums.add(c);
-    const vals = [...nums].sort((x, y) => x - y).map((n) => (lab[n] ? [n, lab[n]] : n));
-    if (vals.length) meta.values = vals;
+    if (nums.size) {
+      const vals = [...nums].sort((x, y) => x - y).map((n) => (lab[n] ? [n, lab[n]] : n));
+      meta.values = vals;
+    }
   }
   return meta;
 }
