@@ -640,7 +640,8 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
       { x: 0, y: -1 }, endL,
     );
     const hem = `C ${P(m.hem / 2, L + 1)} ${P(-m.hem / 2, L + 1)} ${P(-m.hem, L)}`;
-    const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
+    // круглая горловина — одна плавная дуга, без уголка по центру
+    const neck = `Q ${P(0, d * 2)} ${P(m.neck, 0)}`;
     return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
   };
   const darts = (kind: "front" | "back"): string => {
