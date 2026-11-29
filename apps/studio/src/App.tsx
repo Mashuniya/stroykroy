@@ -858,6 +858,19 @@ export default function App() {
   function setInputValue(name: string, v: number, id: string = currentId) {
     setInputVals((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: v } }));
   }
+  /** Галочка «покупателю» в сетке вариантов: какие значения опции показывать на сайте (пусто — все). */
+  function toggleShownValue(id: string, opt: string, v: number, all: number[]) {
+    setConstructions((prev) => prev.map((c) => {
+      if (c.id !== id) return c;
+      const cur = c.shownValues?.[opt];
+      const set = new Set(cur && cur.length ? cur : all);
+      if (set.has(v)) set.delete(v); else set.add(v);
+      const shown = { ...(c.shownValues ?? {}) };
+      if (set.size === 0 || set.size === all.length) delete shown[opt];
+      else shown[opt] = [...set].sort((a, b) => a - b);
+      return { ...c, shownValues: shown };
+    }));
+  }
   // Изделие собирается из элементов: основа + рукав + воротник… Основа отдаёт export_*, элементы принимают import_* (chain.ts)
   const chain = useMemo(() => runChain(constructions, current, M, P, effVals, runSettings), [constructions, current, M, P, effVals, runSettings]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
@@ -1029,7 +1042,7 @@ export default function App() {
         currency: "RUB",
         photos: sh.photos ?? [],
       };
-      return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null };
+      return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: b.shownValues ?? {} };
     });
     // Сохранённые модели: та же структура, что у изделий, плюс снимок настроек (размер, опции, прибавки).
     // Сайт создаёт из них товар, а движок применяет настройки как значения по умолчанию.
@@ -1075,6 +1088,7 @@ export default function App() {
           photos: modelPhotos,
         },
         sketch: base.sketch ?? null,
+        shownValues: base.shownValues ?? {},
         defaults: {
           figure: o.figureId || null,
           height: o.height, bust: o.bust,
@@ -3223,7 +3237,9 @@ export default function App() {
                             v2[gid] = { ...(v2[gid] ?? {}), [o.name]: n };
                             const ch2 = runChain(constructions, current, M, P, v2, st); const er = ch2.own.ошибка ?? ch2.elements.find((e) => e.result.ошибка)?.result.ошибка; if (er) throw new Error(er.message); return ch2.pieces as never;
                           }}
-                          onPick={(n) => { setInputValue(o.name, n, gid); setOpenOpt(null); }} />
+                          onPick={(n) => { setInputValue(o.name, n, gid); setOpenOpt(null); }}
+                          checked={(n) => { const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name]; return !sv || sv.length === 0 || sv.includes(n); }}
+                          onToggle={(n) => toggleShownValue(gid, o.name, n, o.values ? o.values.map((v) => (typeof v === "number" ? v : v[0])) : [])} />
                       ) : o.values ? o.values.map((v) => {
                         const val = typeof v === "number" ? v : v[0];
                         return (
@@ -3301,6 +3317,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 

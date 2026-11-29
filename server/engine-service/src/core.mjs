@@ -1,4 +1,4 @@
-// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
+﻿// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
 // Скрипты построения никогда не покидают сервер: наружу уходят только поля формы и картинка с водяным знаком.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -268,18 +268,31 @@ function resolve(model, sel = {}) {
   return { list, base, M, P, vals, settings, ch, shown, figure, height, bust, seam: vals[base.id].seam_allowance, attached, eases, allowances, ready, withAllowance, limits, garment };
 }
 
-function optionList(ch, base) {
+function optionList(ch, base, model = null) {
   const seen = new Set(["seam_allowance"]);
   const groups = [{ inputs: ch.own.inputs.filter((i) => i.option) }, ...ch.elements.map((e) => ({ inputs: e.result.inputs.filter((i) => i.option) }))];
   const names = Array.isArray(base.shownOptions) ? new Set(base.shownOptions) : null;
+  // Какие значения опций можно дать покупателю (отмечено в мастерской галочками): остальные не показываем
+  const shownVals = model && model.shownValues && typeof model.shownValues === "object" ? model.shownValues : null;
   const out = [];
   for (const g of groups) for (const i of g.inputs) {
     if (seen.has(i.name)) continue;
     seen.add(i.name);
     if (names && !names.has(i.name)) continue;
+    let vals = i.values ? i.values.map((v) => (typeof v === "number" ? { value: v, label: String(v) } : { value: v[0], label: v[1] })) : null;
+    const allow = shownVals && Array.isArray(shownVals[i.name]) ? shownVals[i.name] : null;
+    if (vals && allow && allow.length) {
+      const set = new Set(allow);
+      const filtered = vals.filter((v) => set.has(v.value));
+      if (filtered.length) {
+        // текущее значение оставляем, даже если его сняли с продажи, — иначе поле покажет пусто
+        if (!filtered.some((v) => v.value === i.value)) { const cur = vals.find((v) => v.value === i.value); if (cur) filtered.push(cur); }
+        vals = filtered;
+      }
+    }
     out.push({
       name: i.name, title: i.title ?? i.name, value: i.value, default: i.default,
-      values: i.values ? i.values.map((v) => (typeof v === "number" ? { value: v, label: String(v) } : { value: v[0], label: v[1] })) : null,
+      values: vals,
       hint: i.hint ?? null,
     });
   }
@@ -344,7 +357,7 @@ export function describe(model, sel = {}, resolved = null) {
     withAllowance: r.withAllowance,
     // недоступные сейчас опции не прячем, а помечаем: покупатель видит, что они есть, но на этот вариант не влияют
     options: (() => {
-      const all = optionList(r.ch, r.base);
+      const all = optionList(r.ch, r.base, model);
       const rel = relevantOptionNames(r, all);
       return all.map((o) => ({ ...o, usable: rel.has(o.name) })).sort((a, b) => Number(b.usable) - Number(a.usable));
     })(),
@@ -491,7 +504,7 @@ export function checkSelection(model, sel = {}) {
   const parts = [f ? `размер ${f.id}` : `рост ${r.height}, ОГ ${r.bust}, свои мерки`];
   // что покупатель изменил: прибавки со своим значением и опции не по умолчанию — чтобы строки в корзине отличались
   for (const e of r.eases) if (e.value !== null && e.value !== undefined && e.value !== e.default) parts.push(`${e.title} ${ru(e.value)}${e.unit ? " " + e.unit.replace(/^\s*/, "") : ""}`);
-  for (const o of optionList(r.ch, r.base)) {
+  for (const o of optionList(r.ch, r.base, model)) {
     if (o.default === undefined || o.value === o.default) continue;
     const lab = o.values?.find((v) => v.value === o.value)?.label ?? o.value;
     parts.push(`${o.title}: ${lab}`);
@@ -618,7 +631,7 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
  */
 export function variantThumbs(model, sel = {}, { option, piece = "front", part = "top", size = 84 } = {}) {
   const base = resolve(model, sel);
-  const opt = optionList(base.ch, base.base).find((o) => o.name === option);
+  const opt = optionList(base.ch, base.base, model).find((o) => o.name === option);
   if (!opt || !opt.values || opt.values.length < 2) return { error: "no values" };
   const ptsOf = (p) => {
     if (!p) return null;
@@ -710,7 +723,7 @@ function selfTestVariants(model, figure) {
   const r0 = resolve(model, { figure });
   const out = [{ label: "по умолчанию", sel: { figure } }];
   const base = r0.base;
-  for (const o of optionList(r0.ch, base)) {
+  for (const o of optionList(r0.ch, base, model)) {
     if (!o.values) continue;
     for (const v of o.values) {
       if (v.value === o.default) continue;
@@ -787,3 +800,5 @@ export function selfTestText(reports) {
   }
   return out.join("\n");
 }
+
+

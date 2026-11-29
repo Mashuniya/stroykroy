@@ -205,6 +205,8 @@ class CatalogImporter {
       'links' => $p['links'] ?? [],
       'requiredElements' => $p['requiredElements'] ?? new \stdClass(),
       'defaultElements' => $p['defaultElements'] ?? new \stdClass(),
+      // Отмеченные в мастерской значения опций: какие варианты можно дать покупателю
+      'shownValues' => $p['shownValues'] ?? new \stdClass(),
       // Настройки сохранённой модели: движок применит их как значения по умолчанию
       'defaults' => $p['defaults'] ?? new \stdClass(),
       'shop' => ['title' => (string) (($p['shop']['title'] ?? '') ?: ($p['name'] ?? ''))],

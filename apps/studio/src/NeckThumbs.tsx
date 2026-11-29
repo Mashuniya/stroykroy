@@ -44,9 +44,11 @@ export function shapeSvg(pieces: Pc[] | null | undefined, kind: ThumbKind, wins:
 const CACHE = new Map<string, Pc[] | null>();
 const ERRS = new Map<string, string>(); // почему вариант не построился
 
-export function NeckThumbs({ which, vals, current, labelOf, piecesFor, depKey, onPick }: {
+export function NeckThumbs({ which, vals, current, labelOf, piecesFor, depKey, onPick, checked, onToggle }: {
   which: ThumbKind; vals: number[]; current: number; labelOf: (v: number) => string;
   piecesFor: (v: number) => Pc[] | null; depKey: string; onPick: (v: number) => void;
+  /** Галочка «можно дать покупателю»: отмеченные значения попадут в список выбора на сайте. */
+  checked?: (v: number) => boolean; onToggle?: (v: number) => void;
 }) {
   const [done, setDone] = useState<Record<number, Pc[] | null>>({});
   const fn = useRef(piecesFor); fn.current = piecesFor;
@@ -94,13 +96,20 @@ export function NeckThumbs({ which, vals, current, labelOf, piecesFor, depKey, o
       {ready < vals.length && <div data-thumbs-wait style={{ margin: "4px 0", padding: "4px 6px", background: "#fff6d6", border: "1px solid #e6cf7a", borderRadius: 4, fontSize: 12 }}>⏳ Ждитеее, строю картинки… {ready} из {vals.length}</div>}
       <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${which === "hem" ? 150 : 76}px, 1fr))`, gap: 4, marginTop: 4 }}>
         {vals.map((v) => (
-          <button key={v} data-opt-value={v} title={labelOf(v) + (ERRS.get(depKey + "|" + v) ? "\n⚠ не строится: " + ERRS.get(depKey + "|" + v) : "")} onClick={() => onPick(v)}
-            style={{ padding: 2, cursor: "pointer", borderRadius: 4, border: "1px solid " + (v === current ? "#2f6f4f" : "#d5e0d9"), background: v === current ? "#dff0e5" : "#fff", display: "flex", flexDirection: "column", alignItems: "center" }}>
-            {v in done
-              ? <span dangerouslySetInnerHTML={{ __html: shapeSvg(done[v], which, wins, 72, v === current) }} />
-              : <span style={{ width: which === "hem" ? 144 : 72, height: 72, display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 18 }}>⏳</span>}
-            <span style={{ fontSize: 10.5, textAlign: "center", color: ERRS.get(depKey + "|" + v) ? "#b03a2e" : undefined }}>{which === "hem" ? labelOf(v) : v}{ERRS.get(depKey + "|" + v) ? " ⚠" : ""}</span>
-          </button>
+          <div key={v} style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 }}>
+            <button data-opt-value={v} title={labelOf(v) + (ERRS.get(depKey + "|" + v) ? "\n⚠ не строится: " + ERRS.get(depKey + "|" + v) : "")} onClick={() => onPick(v)}
+              style={{ width: "100%", padding: 2, cursor: "pointer", borderRadius: 4, border: "1px solid " + (v === current ? "#2f6f4f" : "#d5e0d9"), background: v === current ? "#dff0e5" : "#fff", display: "flex", flexDirection: "column", alignItems: "center" }}>
+              {v in done
+                ? <span dangerouslySetInnerHTML={{ __html: shapeSvg(done[v], which, wins, 72, v === current) }} />
+                : <span style={{ width: which === "hem" ? 144 : 72, height: 72, display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 18 }}>⏳</span>}
+              <span style={{ fontSize: 10.5, textAlign: "center", color: ERRS.get(depKey + "|" + v) ? "#b03a2e" : undefined }}>{which === "hem" ? labelOf(v) : v}{ERRS.get(depKey + "|" + v) ? " ⚠" : ""}</span>
+            </button>
+            {onToggle && (
+              <label style={{ fontSize: 9.5, color: "#5a6b62", display: "flex", alignItems: "center", gap: 3, cursor: "pointer", marginTop: 2 }} title="Отмеченные значения покупатель увидит на сайте; снятые — нет">
+                <input type="checkbox" data-opt-check={v} checked={checked ? checked(v) : true} onChange={() => onToggle(v)} />покупателю
+              </label>
+            )}
+          </div>
         ))}
       </div>
     </div>
