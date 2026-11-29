@@ -4,6 +4,19 @@ import type { OrderIn, OrderOut } from "./order";
  * Сохранённая модель: снимок «Заказа» (основа, элементы, опции, прибавки, припуски, мерки) с кодом «АЛГОРИТМ_00001».
  * Хранится в браузере; отмеченные галочкой «В каталог на сайте» попадают в файл каталога для сайта.
  */
+/**
+ * Витрина модели: всё, что покупатель видит в каталоге. Заполняется в окне,
+ * которое открывается по галочке «В каталог на сайте».
+ */
+export interface SavedModelShop {
+  title?: string;
+  price?: number | null;
+  description?: string;
+  photos?: string[];
+  section?: string;
+  category?: string;
+}
+
 export interface SavedModel {
   id: string;
   code: string;       // JBD41001_00001
@@ -12,6 +25,7 @@ export interface SavedModel {
   created: string;    // ISO-дата
   snapshot: OrderOut;
   publish: boolean;   // отправлять на сайт (в каталог)
+  shop?: SavedModelShop; // витрина модели: цена, описание, фото, раздел
   paramText?: string; // список «имя = значение», из которого собрана модель (вкладка «Модели» → «Параметры списком»)
 }
 

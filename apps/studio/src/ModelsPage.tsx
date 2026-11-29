@@ -63,9 +63,10 @@ function ParamPaste({ api }: { api: ParamPasteApi }) {
 }
 
 /** Страница «Модели»: все сохранённые наборы (основа + элементы + опции + прибавки), галочка «В каталог на сайте». */
-export function ModelsPage({ models, onChange, onOpen, onExport, onImport, onPublish, shared, paste, openId }: {
+export function ModelsPage({ models, onChange, onOpen, onExport, onImport, onPublish, onShop, shared, paste, openId }: {
   models: SavedModel[]; onChange: (list: SavedModel[]) => void;
-  onOpen: (m: SavedModel) => void; onExport: (m: SavedModel) => void; onImport: (f: File) => void; onPublish: () => void; shared: boolean;
+  onOpen: (m: SavedModel) => void; onExport: (m: SavedModel) => void; onImport: (f: File) => void; onPublish: () => void;
+  onShop: (m: SavedModel) => void; shared: boolean;
   paste: ParamPasteApi; openId: string | null;
 }) {
   const patch = (id: string, p: Partial<SavedModel>) => onChange(models.map((m) => (m.id === id ? { ...m, ...p } : m)));
@@ -113,9 +114,10 @@ export function ModelsPage({ models, onChange, onOpen, onExport, onImport, onPub
               </details>
             )}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <label style={{ fontSize: 12.5, display: "flex", alignItems: "center", gap: 4, cursor: "pointer", fontWeight: m.publish ? "bold" : "normal" }} title="Модель попадёт в файл каталога для сайта">
-                <input type="checkbox" data-model-publish checked={m.publish} onChange={(e) => patch(m.id, { publish: e.target.checked })} />В каталог на сайте
+              <label style={{ fontSize: 12.5, display: "flex", alignItems: "center", gap: 4, cursor: "pointer", fontWeight: m.publish ? "bold" : "normal" }} title="Откроется окно витрины: название, цена, описание, фото — после заполнения модель попадает в файл каталога для сайта">
+                <input type="checkbox" data-model-publish checked={m.publish} onChange={(e) => { if (e.target.checked) onShop(m); else patch(m.id, { publish: false, shop: m.shop ? { ...m.shop } : undefined }); }} />В каталог на сайте
               </label>
+              {m.publish && <button data-model-shop onClick={() => onShop(m)} style={{ fontSize: 12 }} title="Изменить название, цену, описание и фото витрины">Витрина</button>}
               <span style={{ flex: 1 }} />
               <button data-model-open onClick={() => onOpen(m)} style={{ fontSize: 12 }} title="Открыть основу с элементами, опциями, прибавками и мерками этой модели — чертёж справа; потом «💾 Сохранить» запишет изменения в эту же модель">Открыть</button>
               <button data-model-xlsx onClick={() => onExport(m)} style={{ fontSize: 12 }} title="Сохранить модель в файл Excel (как «Заказ»)">⬇ Excel</button>

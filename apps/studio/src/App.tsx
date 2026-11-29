@@ -969,6 +969,47 @@ export default function App() {
     }
     if (added.length) patchShop({ photos: [...have, ...added] });
   }
+
+  /* ---------- витрина сохранённой модели: окно по галочке «В каталог на сайте» ---------- */
+  async function addModelShopPhotos(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const room = SHOP_MAX_PHOTOS - shopDraft.photos.length;
+    if (room <= 0) { showNotice(`Можно не больше ${SHOP_MAX_PHOTOS} фото.`); return; }
+    const added: string[] = [];
+    for (const f of Array.from(files).slice(0, room)) {
+      try { added.push(await photoToDataUrl(f)); } catch (e) { showNotice(`Фото «${f.name}»: ${(e as Error).message}`); }
+    }
+    if (added.length) setShopDraft((d) => ({ ...d, photos: [...d.photos, ...added] }));
+  }
+  function openModelShop(m: SavedModel) {
+    const base = constructions.find((c) => (c.kind ?? "base") === "base" && c.name === m.baseCode);
+    const sh = m.shop ?? {};
+    setShopDraft({
+      title: (sh.title ?? "").trim() || (m.title ?? "").trim(),
+      price: sh.price != null ? String(sh.price) : (base?.shop?.price != null ? String(base.shop.price) : ""),
+      description: sh.description ?? base?.shop?.description ?? "",
+      photos: sh.photos ?? base?.shop?.photos ?? [],
+      section: sh.section ?? base?.section ?? "Женская одежда",
+      category: sh.category ?? base?.category ?? "",
+    });
+    setShopModel(m);
+  }
+  function saveModelShop() {
+    const m = shopModel;
+    if (!m) return;
+    const price = Number(String(shopDraft.price).replace(",", "."));
+    const shop = {
+      title: shopDraft.title.trim(),
+      price: Number.isFinite(price) && price > 0 ? price : null,
+      description: shopDraft.description,
+      photos: shopDraft.photos,
+      section: shopDraft.section,
+      category: shopDraft.category.trim(),
+    };
+    setModels((p) => p.map((x) => (x.id === m.id ? { ...x, publish: true, title: shop.title || x.title, shop } : x)));
+    setShopModel(null);
+    showNotice(`Модель ${m.code} выставлена в каталог: ${shop.title}. ${modelsWhere()}`);
+  }
   function publishCatalog() {
     const bases = constructions.filter((c) => (c.kind ?? "base") === "base" && c.category);
     const products = bases.map((b) => {
@@ -1011,19 +1052,27 @@ export default function App() {
       }
       const sh = base.shop ?? {};
       const o = m.snapshot;
+      // Витрина модели — из окна «В каталог на сайте»; чего не заполнено, берём с основы
+      const ms = m.shop ?? {};
+      const modelTitle = (ms.title ?? "").trim() || (m.title ?? "").trim() || (sh.title ?? "").trim() || m.code;
+      const modelPrice = ms.price != null && ms.price > 0 ? ms.price : (sh.price ?? null);
+      const modelDescription = (ms.description ?? "").trim() ? (ms.description ?? "") : (sh.description ?? "");
+      const modelPhotos = (ms.photos ?? []).length ? (ms.photos ?? []) : (sh.photos ?? []);
+      const modelSection = (ms.section ?? "").trim() || base.section || "Женская одежда";
+      const modelCategory = (ms.category ?? "").trim() || base.category || "";
       return {
         model: true,
         links, id: m.code, name: base.name, mode: "constructor" as const,
-        section: base.section ?? "Женская одежда", category: base.category ?? "",
+        section: modelSection, category: modelCategory,
         script: base.script, shownOptions: base.shownOptions ?? null, elements,
         requiredElements: base.required ?? {}, defaultElements: attached,
         shop: {
           forSale: m.publish,
-          title: (m.title ?? "").trim() || (sh.title ?? "").trim() || m.code,
-          description: sh.description ?? "",
-          price: sh.price ?? null,
+          title: modelTitle,
+          description: modelDescription,
+          price: modelPrice,
           currency: "RUB",
-          photos: sh.photos ?? [],
+          photos: modelPhotos,
         },
         sketch: base.sketch ?? null,
         defaults: {
@@ -1348,6 +1397,9 @@ export default function App() {
 
   const [activeEase, setActiveEase] = useState<string | null>(null); // какая прибавка сейчас правится — её участок подсвечивается на чертеже
   const [modalText, setModalText] = useState<string | null>(null);  // окно с кнопкой «ОК» — для сообщений, которые нужно успеть прочитать
+  // Витрина модели: окно открывается галочкой «В каталог на сайте»
+  const [shopModel, setShopModel] = useState<SavedModel | null>(null);
+  const [shopDraft, setShopDraft] = useState<{ title: string; price: string; description: string; photos: string[]; section: string; category: string }>({ title: "", price: "", description: "", photos: [], section: "Женская одежда", category: "" });
   const [notice, setNotice] = useState<string | null>(null);        // сообщение о том, что сделано с файлом при выгрузке
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   function showNotice(text: string) {
@@ -2094,6 +2146,46 @@ export default function App() {
           </div>
         </div>
       )}
+      {shopModel && (
+        <div data-model-shop-modal style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 1001, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div role="dialog" aria-label="Витрина модели" style={{ background: "#fff", borderRadius: 8, padding: 20, width: 560, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 8px 30px rgba(0,0,0,.3)" }}>
+            <div style={{ fontSize: 16, fontWeight: "bold", marginBottom: 2 }}>Витрина модели {shopModel.code}</div>
+            <div style={{ fontSize: 12.5, color: "#5a6b62", marginBottom: 12 }}>Это уйдёт на сайт как отдельный товар: название, цена, описание и фото — покупатель увидит именно эту модель.</div>
+            <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Название на сайте</label>
+            <input data-shop-title value={shopDraft.title} placeholder="Боди с воротником-стойкой" onChange={(e) => setShopDraft((d) => ({ ...d, title: e.target.value }))} style={{ width: "100%", boxSizing: "border-box", fontSize: 13, margin: "2px 0 10px" }} />
+            <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Цена, ₽</label>
+            <input data-shop-price value={shopDraft.price} inputMode="decimal" placeholder="300" onChange={(e) => setShopDraft((d) => ({ ...d, price: e.target.value }))} style={{ width: 160, boxSizing: "border-box", fontSize: 13, margin: "2px 0 10px" }} />
+            <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Описание</label>
+            <textarea data-shop-description value={shopDraft.description} rows={4} placeholder="Что за изделие, из какой ткани, для кого" onChange={(e) => setShopDraft((d) => ({ ...d, description: e.target.value }))} style={{ width: "100%", boxSizing: "border-box", fontSize: 13, margin: "2px 0 10px", fontFamily: "sans-serif" }} />
+            <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Фото (до {SHOP_MAX_PHOTOS})</label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0 8px" }}>
+              {shopDraft.photos.map((src, i) => (
+                <div key={i} style={{ position: "relative" }}>
+                  <img src={src} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 4, border: "1px solid #d5e0d9", display: "block" }} />
+                  <button onClick={() => setShopDraft((d) => ({ ...d, photos: d.photos.filter((_, j) => j !== i) }))} title="Убрать фото" style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: 10, border: 0, background: "#b03a2e", color: "#fff", cursor: "pointer", fontSize: 11, lineHeight: "20px", padding: 0 }}>×</button>
+                </div>
+              ))}
+            </div>
+            <input data-shop-photos type="file" accept="image/*" multiple onChange={(e) => { void addModelShopPhotos(e.target.files); e.currentTarget.value = ""; }} style={{ fontSize: 12 }} />
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Раздел</label>
+                <select data-shop-section value={shopDraft.section} onChange={(e) => setShopDraft((d) => ({ ...d, section: e.target.value }))} style={{ width: "100%", fontSize: 13, margin: "2px 0 0" }}>
+                  {SECTIONS.map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
+              </div>
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 12.5, color: "#3d4f45" }}>Категория</label>
+                <input data-shop-category value={shopDraft.category} placeholder="Боди" onChange={(e) => setShopDraft((d) => ({ ...d, category: e.target.value }))} style={{ width: "100%", boxSizing: "border-box", fontSize: 13, margin: "2px 0 0" }} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 18 }}>
+              <button onClick={() => setShopModel(null)} style={{ fontSize: 14, padding: "4px 16px" }}>Отмена</button>
+              <button data-model-shop-save disabled={!shopDraft.title.trim() || !(Number(String(shopDraft.price).replace(",", ".")) > 0)} onClick={saveModelShop} style={{ fontSize: 14, padding: "4px 18px", background: "#2f6f4f", color: "#fff", border: 0, borderRadius: 4, cursor: "pointer" }}>Сохранить и выставить</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
           <button onClick={() => setTab("script")} style={{ fontWeight: tab === "script" ? "bold" : "normal" }}>
@@ -2132,6 +2224,7 @@ export default function App() {
             onExport={(m) => downloadXlsx(m.snapshot, `${m.code}.xlsx`)}
             onImport={(f) => void importOrder(f)}
             onPublish={publishCatalog}
+            onShop={openModelShop}
             shared={modelsShared}
             paste={{
               bases: constructions.filter((c) => (c.kind ?? "base") === "base").map(codeOf).sort(),
@@ -3200,6 +3293,8 @@ export default function App() {
     </div>
   );
 }
+
+
 
 
 
