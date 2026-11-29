@@ -143,6 +143,8 @@ interface PanelGeometry {
   darts: SketchPoint[][];
   /** Ось середины (x) или null, если деталь несимметричная. */
   axis: number | null;
+  /** По середине шов (деталей две), а не сгиб. */
+  seam: boolean;
   mirrored: boolean;
 }
 
@@ -204,7 +206,7 @@ function outlineBox(pts: SketchPoint[]): { x0: number; y0: number; x1: number; y
 }
 
 /** Готовит контур панели: убирает щели-вытачки, достраивает половину, собирает вытачки и ось. */
-export function preparePanel(piece: SketchPiece, mirror?: boolean): PanelGeometry {
+export function preparePanel(piece: SketchPiece, mirror?: boolean, seam = false): PanelGeometry {
   const raw = openRing(piece.outline.points);
   const box = outlineBox(raw);
   const width = Math.max(...raw.map((p) => p.x)) - Math.min(...raw.map((p) => p.x));
@@ -213,7 +215,7 @@ export function preparePanel(piece: SketchPiece, mirror?: boolean): PanelGeometr
   const darts = spikeDarts.concat(innerDarts(piece, width));
 
   let points = clean, allDarts = darts, axis: number | null = null, mirrored = false;
-  if (mirror === false) return { points, darts: allDarts, axis: null, mirrored };
+  if (mirror === false) return { points, darts: allDarts, axis: null, seam, mirrored };
   const symmetric = isSymmetric(clean);
   if (mirror === true || (!symmetric && width <= 0.55 * height)) {
     const fold = foldRun(clean);
@@ -224,7 +226,7 @@ export function preparePanel(piece: SketchPiece, mirror?: boolean): PanelGeometr
     }
   }
   if (!mirrored && symmetric) axis = (box.x0 + box.x1) / 2;
-  return { points, darts: allDarts, axis, mirrored };
+  return { points, darts: allDarts, axis, seam, mirrored };
 }
 
 /** Совместимость: только полный контур. */
@@ -273,9 +275,25 @@ function axisSpan(v: SketchPoint[], axis: number): [number, number] | null {
 }
 
 type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; dartStroke: string; strokeWidth: number };
-const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 1, darts: true, centerLine: false };
+const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 2, darts: true, centerLine: false };
 
-/** SVG одной панели: контур, вытачки, линия середины. */
+/** Замкнутая вытачка: линия шва от устья к вершине (или между двумя вершинами «рыбки»). */
+function closedDartLine(d: SketchPoint[]): [SketchPoint, SketchPoint] | null {
+  if (d.length === 3) return [{ x: (d[0].x + d[2].x) / 2, y: (d[0].y + d[2].y) / 2 }, d[1]];
+  if (d.length >= 4) {
+    let a = d[0], b = d[1], bd = -1;
+    for (let i = 0; i < d.length; i++) {
+      for (let j = i + 1; j < d.length; j++) {
+        const dd = dist(d[i], d[j]);
+        if (dd > bd) { bd = dd; a = d[i]; b = d[j]; }
+      }
+    }
+    return [a, b];
+  }
+  return null;
+}
+
+/** SVG одной панели: контур, вытачки-швы, шов/сгиб по середине. */
 function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">>): string {
   const v = opts.smooth > 0 ? smoothRing(g.points, opts.smooth) : g.points;
   const box = outlineBox(v);
@@ -285,18 +303,30 @@ function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSk
   const T = (p: SketchPoint): string => (p.x * k + ox).toFixed(1) + " " + (p.y * k + oy).toFixed(1);
   const d = v.map((p, i) => (i ? "L" : "M") + T(p)).join(" ") + " Z";
   let inner = "";
-  if (opts.centerLine && g.axis !== null) {
+  if (g.axis !== null) {
     const span = axisSpan(v, g.axis);
     if (span) {
       const [y0, y1] = span;
-      inner += `<line x1="${(g.axis * k + ox).toFixed(1)}" y1="${(y0 * k + oy).toFixed(1)}" x2="${(g.axis * k + ox).toFixed(1)}" y2="${(y1 * k + oy).toFixed(1)}" stroke="#9aa8a0" stroke-width="1" stroke-dasharray="5 4"/>`;
+      const x = (g.axis * k + ox).toFixed(1);
+      if (g.seam) {
+        // деталей две — по середине настоящий шов
+        inner += `<line x1="${x}" y1="${(y0 * k + oy).toFixed(1)}" x2="${x}" y2="${(y1 * k + oy).toFixed(1)}" stroke="${o.stroke}" stroke-width="1.1"/>`;
+      } else if (opts.centerLine) {
+        // одна деталь со сгибом — штриховая линия середины (по желанию)
+        inner += `<line x1="${x}" y1="${(y0 * k + oy).toFixed(1)}" x2="${x}" y2="${(y1 * k + oy).toFixed(1)}" stroke="#9aa8a0" stroke-width="1" stroke-dasharray="5 4"/>`;
+      }
     }
   }
   if (opts.darts) {
     for (const dart of g.darts) {
       if (dart.length < 2) continue;
-      const dd = dart.map((p, i) => (i ? "L" : "M") + T(p)).join(" ");
-      inner += `<path d="${dd}${dart.length > 3 ? " Z" : ""}" fill="none" stroke="${o.dartStroke}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const seg = closedDartLine(dart);
+      if (seg) {
+        inner += `<line x1="${(seg[0].x * k + ox).toFixed(1)}" y1="${(seg[0].y * k + oy).toFixed(1)}" x2="${(seg[1].x * k + ox).toFixed(1)}" y2="${(seg[1].y * k + oy).toFixed(1)}" stroke="${o.dartStroke}" stroke-width="1.1" stroke-linecap="round"/>`;
+      } else {
+        const dd = dart.map((p, i) => (i ? "L" : "M") + T(p)).join(" ");
+        inner += `<path d="${dd}" fill="none" stroke="${o.dartStroke}" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">`
@@ -325,10 +355,13 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
     smooth: Math.max(0, Math.round(opts.smooth ?? DEFAULTS.smooth)),
   };
   const used: GarmentSketch["used"] = {};
+  const panelCount = (which: "front" | "back"): number =>
+    (pieces ?? []).filter((p) => RE[which].test(p.name) && !SKIP.test(p.name)).length;
   const one = (which: "front" | "back"): string | null => {
     const pc = pickPanelPiece(pieces, which);
     if (!pc) return null;
-    const g = preparePanel(pc, opts.mirror?.[which]);
+    // две детали переда/спинки — по середине шов; одна деталь — сгиб (линию не рисуем)
+    const g = preparePanel(pc, opts.mirror?.[which], panelCount(which) >= 2);
     if (g.points.length < 3) return null;
     used[which] = pc.name;
     return panelSvg(g, o, inner);

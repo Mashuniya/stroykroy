@@ -67,8 +67,8 @@ const dartPiece: SketchPiece = {
   inner: [{ points: [{ x: 8, y: 12 }, { x: 7.5, y: 18 }, { x: 8, y: 24 }, { x: 8.5, y: 18 }, { x: 8, y: 12 }] }],
 };
 const dartSvg = garmentSketchSvg([dartPiece]).front!;
-ok(dartSvg.includes('stroke-width="1.2"'), "вытачки нарисованы тонкой линией");
-ok((dartSvg.match(/stroke-width="1.2"/g) ?? []).length >= 2, "и вытачка контура, и внутренняя вытачка");
+ok(dartSvg.includes('stroke-width="1.1"'), "вытачки нарисованы тонкой линией");
+ok((dartSvg.match(/stroke-width="1.1"/g) ?? []).length >= 2, "и вытачка контура, и внутренняя вытачка");
 
 // --- линия середины у симметричной детали (по запросу; по умолчанию не рисуется)
 const withAxis = garmentSketchSvg([pieces[2]], { centerLine: true }).front!;
