@@ -89,6 +89,7 @@ body.sk-fs-open { overflow: hidden; }
 .sk-cfg .sk-optgrp[open] > summary::before { content: "▾"; }
 .sk-optgrp__count { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: #eef3ef;
   color: #6b7a72; font-weight: 400; font-size: 12px; }
+.sk-optgrp__note { margin: -2px 0 8px; color: #6b7a72; font-size: 12.5px; line-height: 1.35; }
 .sk-opt { padding: 8px 0; border-top: 1px dashed #eef1ef; }
 .sk-opt:first-child { border-top: 0; }
 .sk-opt__head { display: flex; align-items: center; gap: 8px; }

@@ -981,13 +981,14 @@
       if (es && es.variantOption && es.variants) picOpt[es.variantOption] = es.variants;
     });
 
-    function addGroup(title, items, open) {
+    function addGroup(title, items, open, note) {
       var det = h('details', { class: 'sk-optgrp' });
       if (open) det.setAttribute('open', 'open');
       var sum = h('summary', {});
       sum.appendChild(h('span', { class: 'sk-optgrp__name', text: title }));
       sum.appendChild(h('span', { class: 'sk-optgrp__count', text: String(items.length) }));
       det.appendChild(sum);
+      if (note) det.appendChild(h('div', { class: 'sk-optgrp__note', text: note }));
       var body = h('div', { class: 'sk-optgrp__body' });
       items.forEach(function (o) { body.appendChild(optionRow(o, picOpt)); });
       det.appendChild(body);
@@ -1004,7 +1005,10 @@
     });
     var rest = on.filter(function (o) { return !used[o.name]; });
     if (rest.length) addGroup('Другие настройки', rest, true);
-    if (offOpts.length) addGroup('Ещё варианты — сейчас не влияют на чертёж', offOpts, false);
+    if (offOpts.length) {
+      addGroup('Ещё варианты — сейчас не влияют на чертёж', offOpts, false,
+        'Эти параметры есть в лекалах, но при текущих настройках ничего не меняют. Выбрать значение можно — на чертеже это не отразится.');
+    }
     updateOptionValues();
   }
 
@@ -1012,7 +1016,8 @@
   function optionRow(o, picOpt) {
     var row = h('div', { class: 'sk-opt' + (o.usable === false ? ' sk-opt--off' : '') });
     var head = h('div', { class: 'sk-opt__head' });
-    head.appendChild(h('label', { class: 'sk-opt__label', text: o.title }));
+    var labelEl = h('label', { class: 'sk-opt__label', text: o.title });
+    head.appendChild(labelEl);
     if (o.usable === false) head.appendChild(h('span', { class: 'sk-opt__badge', text: 'не влияет' }));
     row.appendChild(head);
     var desc = OPTION_HINTS[o.name];
@@ -1035,9 +1040,10 @@
       els.optCtl[o.name] = { kind: 'pics', btns: btns };
       row.appendChild(pics);
     } else if (o.values) {
-      var s = h('select', { class: 'sk-opt__select' });
+      var s = h('select', { class: 'sk-opt__select', id: 'sk-opt-' + o.name });
       o.values.forEach(function (v) { s.appendChild(h('option', { value: String(v.value), text: valueLabel(v) })); });
       s.value = String(o.value);
+      labelEl.htmlFor = s.id;
       s.addEventListener('change', function () {
         pendingPrev = JSON.parse(JSON.stringify(sel));
         sel.options[o.name] = Number(s.value);
@@ -1046,7 +1052,8 @@
       els.optCtl[o.name] = { kind: 'select', el: s };
       row.appendChild(s);
     } else {
-      var inp = h('input', { type: 'text', inputmode: 'decimal', class: 'sk-opt__input', value: fmt(o.value) });
+      var inp = h('input', { type: 'text', inputmode: 'decimal', class: 'sk-opt__input', id: 'sk-opt-' + o.name, value: fmt(o.value) });
+      labelEl.htmlFor = inp.id;
       inp.addEventListener('input', function () {
         var v = parse(inp.value);
         if (v === null) return;
