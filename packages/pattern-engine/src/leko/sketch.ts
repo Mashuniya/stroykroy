@@ -582,7 +582,7 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
     ...baseM,
     L: opts.targetLength ?? baseM.L,
     bust: baseM.bust * wf, waist: baseM.waist * wf, hip: baseM.hip * wf, hem: baseM.hem * wf,
-    shoulder: baseM.shoulder * wf, neck: baseM.neck * wf,
+    shoulder: baseM.shoulder * wf, // горловину (neck, neckFront, neckBack) не масштабируем — рисуем как есть
   };
   const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
   const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
@@ -612,50 +612,46 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
   const path = (kind: "front" | "back"): string => {
     const d = kind === "front" ? m.neckFront : m.neckBack;
     const L = m.L;
-    const a1 = m.yTip + 0.35 * (m.yBust - m.yTip), a2 = m.yTip + 0.70 * (m.yBust - m.yTip);
-    const b1 = m.yTip + 0.25 * (m.yBust - m.yTip), b2 = m.yTip + 0.60 * (m.yBust - m.yTip);
-    const rC2 = kind === "front"
-      ? { x: m.bust - 0.15 * m.bust, y: a2 }
-      : { x: m.bust - 0.08 * m.bust, y: b2 };
-    const lC1 = kind === "front"
-      ? { x: -m.bust + 0.15 * m.bust, y: a2 }
-      : { x: -m.bust + 0.08 * m.bust, y: b2 };
-    const rC1 = kind === "front"
-      ? { x: m.shoulder + 0.02 * m.bust, y: a1 }
-      : { x: m.shoulder + 0.06 * m.bust, y: b1 };
-    const lC2 = kind === "front"
-      ? { x: -m.shoulder - 0.02 * m.bust, y: a1 }
-      : { x: -m.shoulder - 0.06 * m.bust, y: b1 };
-    const armR = `C ${P(rC1.x, rC1.y)} ${P(rC2.x, rC2.y)} ${P(m.bust, m.yBust)}`;
-    const armL = `C ${P(lC1.x, lC1.y)} ${P(lC2.x, lC2.y)} ${P(-m.shoulder, m.yTip)}`;
-    // боковой шов — одна плавная кривая от проймы до низа, без углов на талии/бёдрах
-    const startR = unit({ x: m.bust - rC2.x, y: m.yBust - rC2.y });
+    // одна плавная кривая: плечо → пройма → бок → низ (без углов на пройме и боках)
+    const midY = m.yTip + 0.55 * (m.yBust - m.yTip);
+    const midX = m.shoulder + 0.45 * (m.bust - m.shoulder) - (kind === "front" ? 0.10 * m.bust : 0.04 * m.bust);
     const sideR = catmull(
-      [{ x: m.bust, y: m.yBust }, { x: m.waist, y: m.yWaist }, { x: m.hip, y: m.yHip }, { x: m.hem, y: L }],
-      startR, { x: 0, y: 1 },
+      [
+        { x: m.shoulder, y: m.yTip },
+        { x: midX, y: midY },
+        { x: m.bust, y: m.yBust },
+        { x: m.waist, y: m.yWaist },
+        { x: m.hip, y: m.yHip },
+        { x: m.hem, y: L },
+      ],
+      unit({ x: m.bust - m.shoulder, y: m.yBust - m.yTip }), { x: 0, y: 1 },
     );
-    const endL = unit({ x: lC1.x - -m.bust, y: lC1.y - m.yBust });
     const sideL = catmull(
-      [{ x: -m.hem, y: L }, { x: -m.hip, y: m.yHip }, { x: -m.waist, y: m.yWaist }, { x: -m.bust, y: m.yBust }],
-      { x: 0, y: -1 }, endL,
+      [
+        { x: -m.hem, y: L },
+        { x: -m.hip, y: m.yHip },
+        { x: -m.waist, y: m.yWaist },
+        { x: -m.bust, y: m.yBust },
+        { x: -midX, y: midY },
+        { x: -m.shoulder, y: m.yTip },
+      ],
+      { x: 0, y: -1 }, unit({ x: m.neck - m.shoulder, y: -m.yTip }),
     );
     const hem = `C ${P(m.hem / 2, L + 1)} ${P(-m.hem / 2, L + 1)} ${P(-m.hem, L)}`;
     // круглая горловина — одна плавная дуга, без уголка по центру
     const neck = `Q ${P(0, d * 2)} ${P(m.neck, 0)}`;
-    return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
+    return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${sideR} ${hem} ${sideL} L ${P(-m.neck, 0)} ${neck} Z`;
   };
   const darts = (kind: "front" | "back"): string => {
     const list: string[] = [];
-    if (kind === "front") {
-      list.push(`M ${P(m.bust - 1, m.yBust - 1)} C ${P(0.72 * m.bust, m.yBust - 1.5)} ${P(0.55 * m.bust, m.yBust + 0.5)} ${P(0.45 * m.bust, m.yBust + 1)}`);
-      list.push(`M ${P(-m.bust + 1, m.yBust - 1)} C ${P(-0.72 * m.bust, m.yBust - 1.5)} ${P(-0.55 * m.bust, m.yBust + 0.5)} ${P(-0.45 * m.bust, m.yBust + 1)}`);
-    } else {
+    if (kind === "back") {
       list.push(`M ${P(0.62 * m.shoulder, 0.8)} L ${P(0.57 * m.shoulder, m.yTip + 5)}`);
       list.push(`M ${P(-0.62 * m.shoulder, 0.8)} L ${P(-0.57 * m.shoulder, m.yTip + 5)}`);
     }
+    // вытачка по талии — прямая, снизу вверх (как на чертеже; не из бокового шва и не из проймы)
     const wx = 0.38 * m.bust;
     for (const sign of [1, -1]) {
-      list.push(`M ${P(sign * wx, m.yBust + 5)} C ${P(sign * 0.27 * m.bust, m.yWaist - 2)} ${P(sign * 0.27 * m.bust, m.yWaist + 6)} ${P(sign * 0.33 * m.bust, m.yHip - 4)}`);
+      list.push(`M ${P(sign * wx, m.yHip - 4)} L ${P(sign * wx, m.yBust + 5)}`);
     }
     const seam = kind === "front" ? m.seamFront : m.seamBack;
     if (seam) list.push(`M ${P(0, kind === "front" ? m.neckFront : m.neckBack)} L ${P(0, m.L)}`);
