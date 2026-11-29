@@ -1,4 +1,4 @@
-﻿// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
+// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
 // Скрипты построения никогда не покидают сервер: наружу уходят только поля формы и картинка с водяным знаком.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -205,6 +205,16 @@ function resolve(model, sel = {}) {
   const settings = { girths: "full", height, bust };
   // первый прогон: узнать, какие поля показывать
   const probe = runChain(list, base, M, P, vals, settings);
+  // opt_8 — общий параметр «длина рукава / обработка проймы». У рукава значение основы (11–13) недопустимо:
+  // подставляем первую длину, иначе в панели висит «11», которого нет в списке.
+  for (let idx = 0; idx < probe.elements.length; idx++) {
+    const c = list[idx + 1];
+    const res = probe.elements[idx].result;
+    if (!c || !(c.kind === "sleeve" || /рукав/i.test(c.name || ""))) continue;
+    const inp = res.inputs.find((i) => i.name === "opt_8" && i.option);
+    if (!inp || (inp.value >= 1 && inp.value <= 6)) continue;
+    vals[c.id] = { ...(vals[c.id] || { seam_allowance: seam }), opt_8: 1 };
+  }
   const shown = shownKeys(model.script, probe);
   for (const k of shown.measurements) { const v = num(sel.measurements?.[k], 0, 400); if (v !== null) M[k] = v; }
   for (const k of shown.eases) { const v = sel.eases?.[k]; if (typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100) P[k] = v; }

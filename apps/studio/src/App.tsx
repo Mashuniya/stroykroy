@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -873,6 +873,15 @@ export default function App() {
   }
   // Изделие собирается из элементов: основа + рукав + воротник… Основа отдаёт export_*, элементы принимают import_* (chain.ts)
   const chain = useMemo(() => runChain(constructions, current, M, P, effVals, runSettings), [constructions, current, M, P, effVals, runSettings]);
+  // С рукавом «Длина рукава» (opt_8) должна быть длиной, а не обработкой проймы (11–13): подставляем первую длину
+  useEffect(() => {
+    const el = chain.elements.find((e) => e.c.kind === "sleeve" || /рукав/i.test(e.role));
+    if (!el) return;
+    const inp = el.result.inputs.find((i) => i.name === "opt_8" && i.option);
+    if (!inp || (inp.value >= 1 && inp.value <= 6)) return;
+    setInputValue("opt_8", 1, el.c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chain]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
   // Пол и возраст берутся из построения: gender = 1 (женщины) / 2 (мужчины) / не задан или 0 (унисекс — можно выбрать и женскую, и мужскую таблицу); age = 1 — ребёнок, age = 2 — взрослый (не задан — взрослый).
   // От них зависит, какая таблица типовых фигур доступна: женщины — ОСТ, мужчины — ГОСТ 17521-72, мальчики/девочки — ГОСТ 17917/17916.
