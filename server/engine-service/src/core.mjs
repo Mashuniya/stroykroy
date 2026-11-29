@@ -614,16 +614,19 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   };
   const items = [];
   for (const v of opt.values) {
-    let pieces = [];
+    let front = null, back = null, ok = false;
     try {
-      pieces = resolve(model, { ...sel, options: { ...(sel.options || {}), [option]: v.value } }).ch.pieces || [];
-    } catch { pieces = []; }
-    const front = pieces.find((p) => /перед|front/i.test(p.name));
-    const back = pieces.find((p) => /спинк|back/i.test(p.name));
-    items.push({ value: v.value, label: v.label, front: ptsOf(front), back: ptsOf(back) });
+      const r = resolve(model, { ...sel, options: { ...(sel.options || {}), [option]: v.value } });
+      const failed = !!(r.ch.own.ошибка || r.ch.elements.some((e) => e.result.ошибка));
+      const pieces = r.ch.pieces || [];
+      front = ptsOf(pieces.find((p) => /перед|front/i.test(p.name)));
+      back = ptsOf(pieces.find((p) => /спинк|back/i.test(p.name)));
+      ok = !failed && !!(front || back);
+    } catch { ok = false; }
+    items.push({ value: v.value, label: v.label, front, back, ok });
   }
   const lists = [];
-  for (const it of items) {
+  for (const it of items) if (it.ok) {
     if (piece !== "back" && it.front) lists.push(it.front);
     if (piece !== "front" && it.back) lists.push(it.back);
   }
@@ -634,6 +637,7 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   // и при общем окне он бы не попал в кадр.
   let wy0 = Infinity, wy1 = -Infinity;
   for (const it of items) {
+    if (!it.ok) continue;
     const pts = [];
     if (piece !== "back" && it.front) pts.push(...it.front);
     if (piece !== "front" && it.back) pts.push(...it.back);
@@ -651,11 +655,12 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   const k = (S - 8) / Math.max(win.x1 - win.x0, win.y1 - win.y0, 1);
   const path = (pts, ox) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(ox + 4 + (p.x - win.x0) * k).toFixed(1)} ${(4 + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
   const drawn = items.map((it, idx) => {
+    if (!it.ok) return { value: it.value, label: it.label, ok: false, svg: "" };
     const clip = `v${idx}`;
     if (!two) {
       const p = piece === "back" ? it.back : it.front;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, 0)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-      return { value: it.value, label: it.label, svg };
+      return { value: it.value, label: it.label, ok: true, svg };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
@@ -663,7 +668,7 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
       + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
-    return { value: it.value, label: it.label, svg };
+    return { value: it.value, label: it.label, ok: true, svg };
   });
   return { error: null, part, piece, items: drawn };
 }

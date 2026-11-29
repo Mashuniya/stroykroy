@@ -1,4 +1,4 @@
-// Предгенерация картинок вариантов опций (горловины, форма низа) для всех моделей.
+﻿// Предгенерация картинок вариантов опций (горловины, форма низа) для всех моделей.
 // Запуск на сервере: sudo -u www-data node scripts/thumbs.mjs [id модели]
 // Результат — файлы в SK_THUMBS_DIR (по умолчанию /var/lib/stroykroy/thumbs),
 // их отдаёт движок по /api/variants, пока модель не изменилась.
@@ -20,7 +20,7 @@ const files = fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".json") && (!
 for (const f of files) {
   const model = JSON.parse(fs.readFileSync(path.join(MODELS_DIR, f), "utf8"));
   for (const [option, piece, part] of OPTS) {
-    const file = path.join(OUT, `${model.id}__${option}__${piece}__${part}__v2.json`);
+    const file = path.join(OUT, `${model.id}__${option}__${piece}__${part}__v3.json`);
     const t0 = Date.now();
     const r = variantThumbs(model, {}, { option, piece, part });
     if (r.error) {
@@ -31,3 +31,4 @@ for (const f of files) {
     console.log(model.id, option, "готово:", r.items.length, `${Date.now() - t0}мс`);
   }
 }
+

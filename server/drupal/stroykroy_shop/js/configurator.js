@@ -1120,7 +1120,11 @@
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || !j.ok) { msg.textContent = 'Не удалось построить картинки. Попробуйте позже.'; return; }
       msg.style.display = 'none';
-      j.items.forEach(function (it) {
+      var all = j.items || [];
+      var items = all.filter(function (it) { return it.ok !== false; });
+      var skipped = all.length - items.length;
+      if (skipped) box.insertBefore(h('div', { class: 'sk-vars__note', text: 'Ещё ' + skipped + ' вариант(ов) не строятся и здесь не показаны. В списке они остаются.' }), grid);
+      items.forEach(function (it) {
         var cur = String(it.value) === String(o.value);
         var b = h('button', { type: 'button', class: 'sk-vars__item' + (cur ? ' is-current' : ''), title: it.label });
         b.innerHTML = it.svg;

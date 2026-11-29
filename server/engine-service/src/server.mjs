@@ -1,4 +1,4 @@
-// HTTP-сервис конфигуратора. Слушает только 127.0.0.1; снаружи его открывает nginx по адресу /sk-api/.
+﻿// HTTP-сервис конфигуратора. Слушает только 127.0.0.1; снаружи его открывает nginx по адресу /sk-api/.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +40,7 @@ const cache = new Map(); // id → { mtime, model }
 const THUMBS_DIR = process.env.SK_THUMBS_DIR ?? "/var/lib/stroykroy/thumbs";
 function thumbsPath(modelId, option, piece, part) {
   const safe = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_");
-  return path.join(THUMBS_DIR, `${safe(modelId)}__${safe(option)}__${safe(piece)}__${safe(part)}__v2.json`);
+  return path.join(THUMBS_DIR, `${safe(modelId)}__${safe(option)}__${safe(piece)}__${safe(part)}__v3.json`);
 }
 function loadModel(id) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id) || id.includes("..")) return null;
@@ -238,3 +238,4 @@ http.createServer((req, res) => {
     }
   });
 }).listen(PORT, "127.0.0.1", () => console.log(`stroykroy engine-service on 127.0.0.1:${PORT}, models: ${MODELS_DIR}, raster: ${!!resvg}, version: ${ENGINE_VERSION}`));
+
