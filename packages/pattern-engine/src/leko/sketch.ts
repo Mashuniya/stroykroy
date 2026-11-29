@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Рисунок изделия для каталога: технический эскиз (fashion flat) переда и спинки.
  *
  * Берём детали построения текущего варианта: контур переда/спинки — это вид изделия
@@ -547,10 +547,12 @@ function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | nu
   if (yHip <= yWaist + 2) yHip = L * 0.58;
   const yBust = Math.max(8, Math.min(yWaist - 5, L * 0.22));
   const bust = widthAt(yBust) || widthAt(yWaist) || 20;
-  const waist = Math.min(widthAt(yWaist) || bust * 0.9, bust * 0.86);
   const hip = Math.min(widthAt(yHip) || bust, bust);
+  // прямое платье: боковой шов не заужаем на талии — форму дают вытачки
+  const waist = Math.max(widthAt(yWaist) || bust * 0.9, hip * 0.98);
   const hemRaw = widthAt(L - 2);
-  const hem = hemRaw > 0.8 * hip ? hemRaw : hip;
+  // клёш показываем, только если низ действительно шире бёдер (у прямого платья — нет)
+  const hem = hemRaw > hip * 1.08 ? hemRaw : hip;
   const shoulder = 0.82 * Math.max(bust, hip);
   const neck = Math.min(8, Math.max(5, 0.35 * shoulder));
   return {
@@ -581,12 +583,9 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
     const armL = kind === "front"
       ? `C ${P(-m.bust + 0.09 * m.bust, 0.16 * m.L)} ${P(-m.shoulder - 0.07 * m.bust, 0.105 * m.L)} ${P(-m.shoulder, m.yTip)}`
       : `C ${P(-m.bust + 0.036 * m.bust, 0.145 * m.L)} ${P(-m.shoulder - 0.11 * m.bust, 0.085 * m.L)} ${P(-m.shoulder, m.yTip)}`;
-    const sideR = `C ${P(m.bust, m.yBust + 0.05 * m.L)} ${P(m.waist, m.yWaist - 0.06 * m.L)} ${P(m.waist, m.yWaist)}`
-      + ` C ${P(m.waist, m.yWaist + 0.08 * m.L)} ${P(m.hip - 0.5, m.yHip - 0.06 * m.L)} ${P(m.hip, m.yHip)}`
-      + ` C ${P(m.hip + 0.3, m.yHip + 0.14 * m.L)} ${P(m.hem, m.yHip + 0.28 * m.L)} ${P(m.hem, m.L)}`;
-    const sideL = `C ${P(-m.hem, m.yHip + 0.28 * m.L)} ${P(-m.hip - 0.3, m.yHip + 0.14 * m.L)} ${P(-m.hip, m.yHip)}`
-      + ` C ${P(-m.hip + 0.5, m.yHip - 0.06 * m.L)} ${P(-m.waist, m.yWaist + 0.08 * m.L)} ${P(-m.waist, m.yWaist)}`
-      + ` C ${P(-m.waist, m.yWaist - 0.06 * m.L)} ${P(-m.bust, m.yBust + 0.05 * m.L)} ${P(-m.bust, m.yBust)}`;
+    // прямое платье: боковой шов — прямая от проймы до низа, форму дают вытачки
+    const sideR = `L ${P(m.hem, m.L)}`;
+    const sideL = `L ${P(-m.bust, m.yBust)}`;
     const hem = `C ${P(m.hem / 2, m.L + 1)} ${P(-m.hem / 2, m.L + 1)} ${P(-m.hem, m.L)}`;
     const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
     return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
@@ -602,7 +601,7 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
     }
     const wx = 0.38 * m.bust;
     for (const sign of [1, -1]) {
-      list.push(`M ${P(sign * wx, m.yBust + 3)} C ${P(sign * 0.27 * m.bust, m.yWaist - 2)} ${P(sign * 0.27 * m.bust, m.yWaist + 6)} ${P(sign * 0.33 * m.bust, m.yHip + 12)}`);
+      list.push(`M ${P(sign * wx, m.yBust + 5)} C ${P(sign * 0.27 * m.bust, m.yWaist - 2)} ${P(sign * 0.27 * m.bust, m.yWaist + 6)} ${P(sign * 0.33 * m.bust, m.yHip - 4)}`);
     }
     const seam = kind === "front" ? m.seamFront : m.seamBack;
     if (seam) list.push(`M ${P(0, kind === "front" ? m.neckFront : m.neckBack)} L ${P(0, m.L)}`);
