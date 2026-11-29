@@ -1,4 +1,4 @@
-// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
+﻿// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
 // Скрипты построения никогда не покидают сервер: наружу уходят только поля формы и картинка с водяным знаком.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -281,7 +281,7 @@ function optionList(ch, base, model = null) {
     seen.add(i.name);
     if (names && !names.has(i.name)) continue;
     // С рукавом пройму не обрабатывают: у основы «Обработка проймы» уходит, вступает обработка рукава (тот же параметр у элемента)
-    if (gi === 0 && sleeveOn && i.name === "facing_s") continue;
+    if (gi === 0 && sleeveOn && (i.name === "facing_s" || i.name === "opt_8")) continue;
     let vals = i.values ? i.values.map((v) => (typeof v === "number" ? { value: v, label: String(v) } : { value: v[0], label: v[1] })) : null;
     // opt_8 — общий параметр «рукав или пройма»: с рукавом только длины рукава (1–6), без рукава — обработка проймы (0, 11–13)
     if (vals && i.name === "opt_8") {
@@ -808,5 +808,6 @@ export function selfTestText(reports) {
   }
   return out.join("\n");
 }
+
 
 

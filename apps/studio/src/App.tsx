@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1141,7 +1141,7 @@ export default function App() {
     // опции про рукав (длина рукава и т. п.) нужны, только когда рукав выбран; у самого элемента-рукава они остаются
     const g: { id: string; title: string | null; inputs: typeof chain.own.inputs }[] = [{ id: currentId, title: null, inputs: live(chain.own).filter((i) => hasSleeve || curKind !== "base" || !/рукав/i.test(i.title ?? "")) }];
     // с рукавом пройму не обрабатывают — «Обработка проймы» основы уходит, у рукава остаётся его «низ рукава»
-    if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s");
+    if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s" && i.name !== "opt_8");
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
     // опции общие для всего изделия: одна и та же показывается один раз (у первого, кто её объявил)
     const seen = new Set<string>(["seam_allowance"]); // припуск на швы — в выпадающем списке над чертежом, не среди опций
@@ -3328,6 +3328,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
