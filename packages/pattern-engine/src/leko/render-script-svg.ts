@@ -211,7 +211,12 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
           const a = pts[bi], b = pts[(bi + 1) % pts.length];
           const [mx, my] = toSvg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
           const nx = mx - hx, ny = my - hy, nl = Math.hypot(nx, ny) || 1;
-          const px = mx + (nx / nl) * 20, py = my + (ny / nl) * 20;
+          let px = mx + (nx / nl) * 20, py = my + (ny / nl) * 20;
+          // у верхнего среза подпись снаружи ушла бы за холст — ставим её внутрь, к тому же срезу
+          if (px < 28 || px > width - 28 || py < 28 || py > height - 28) {
+            px = mx - (nx / nl) * 20;
+            py = my - (ny / nl) * 20;
+          }
           if (xf) {
             const ang = (xf.angle * Math.PI) / 180, cos = Math.cos(ang), sin = Math.sin(ang);
             const dx = px - hx, dy = py - hy;
