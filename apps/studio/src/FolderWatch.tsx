@@ -160,6 +160,39 @@ export default function FolderWatch(p: {
     if (names.length) void loadAll(names);
   }, [available, state?.dir, state?.exists, state?.files, loadAll]);
 
+  // Файлы могли измениться, пока мастерская была закрыта (git pull, правки в VS Code): событий об этом не будет,
+  // потому что сервер мастерской запомнил состояние папки уже после изменений. Сравниваем самый свежий mtime
+  // в папке с тем, что видели в прошлый раз, и тихо перечитываем загруженные изделия — без кнопки «перечитать все».
+  const SEEN_KEY = "stroykroy:watch-max-mtime";
+  const seenRef = useRef<{ dir: string; max: number }>({ dir: "", max: 0 });
+  const startupChecked = useRef<string | null>(null);
+  const saveSeen = useCallback((dir: string, max: number) => {
+    const base = seenRef.current.dir === dir ? seenRef.current.max : 0;
+    seenRef.current = { dir, max: Math.max(base, max) };
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenRef.current)); } catch { /* хранилище недоступно */ }
+  }, []);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SEEN_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw) as { dir?: string; max?: number };
+      if (p.dir) seenRef.current = { dir: p.dir, max: Number(p.max) || 0 };
+    } catch { /* нет сохранённого состояния */ }
+  }, []);
+  useEffect(() => {
+    if (!available || !state?.exists || !state.dir || startupChecked.current === state.dir) return;
+    startupChecked.current = state.dir;
+    const newest = state.files.reduce((m, f) => Math.max(m, f.mtime), 0);
+    const known = seenRef.current.dir === state.dir ? seenRef.current.max : 0;
+    const tracked = Array.from(new Set(repoRef.current)).filter((n) => state.files.some((f) => f.name === n));
+    const newOnes = state.files.filter((f) => !f.name.includes("/") && /\.rb$/i.test(f.name) && !repoRef.current.includes(f.name)).length;
+    if (known > 0 && newest > known + 500 && tracked.length && newOnes === 0) {
+      addLog(`папка обновилась, пока мастерская была закрыта — перечитываю изделия (${tracked.length}), чертёж не переключаю`);
+      void loadAll(tracked);
+    }
+    saveSeen(state.dir, newest);
+  }, [available, state, loadAll, saveSeen]);
+
   // при запуске сразу применяем «каталог.txt», если он есть в папке
   const catalogOnce = useRef(false);
   useEffect(() => {
@@ -173,7 +206,8 @@ export default function FolderWatch(p: {
     const es = new EventSource("/__watch/events");
     es.onmessage = (ev) => {
       try {
-        const m = JSON.parse(ev.data) as { type: string; name: string };
+        const m = JSON.parse(ev.data) as { type: string; name: string; mtime?: number };
+        if (typeof m.mtime === "number" && stateRef.current?.dir) saveSeen(stateRef.current.dir, m.mtime);
         if (m.type === "changed" && m.name === "модели.json") { onModelsRef.current?.(); return; }
         if (m.type === "changed") {
           pending.current.add(m.name);
