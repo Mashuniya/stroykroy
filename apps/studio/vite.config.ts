@@ -128,6 +128,12 @@ function watchFolder(): Plugin {
 // Tauri ожидает фиксированный порт и строгий clientPort — стандартная конфигурация.
 export default defineConfig({
   plugins: [react(), watchFolder()],
-  server: { port: 1420, strictPort: true },
+  server: {
+    port: 1420,
+    strictPort: true,
+    // редакторы/инструменты пишут файлы через временные папки .*.tmpdir — не следим за ними,
+    // иначе watcher падает с EBUSY и мастерская не стартует
+    watch: { ignored: ["**/.*tmpdir/**", "**/*.tmp"] },
+  },
   clearScreen: false,
 });
