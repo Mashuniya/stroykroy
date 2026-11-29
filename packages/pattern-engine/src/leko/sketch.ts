@@ -516,7 +516,7 @@ function halfWidthAt(v: SketchPoint[], axis: number, y: number): number {
   return xs.length ? Math.max(...xs) : 0;
 }
 
-function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | null {
+function flatMetrics(pieces: SketchPiece[] | null | undefined, refL = 140): FlatMetrics | null {
   const frontPc = pickPanelPiece(pieces, "front");
   const backPc = pickPanelPiece(pieces, "back");
   if (!frontPc && !backPc) return null;
@@ -543,25 +543,25 @@ function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | nu
       if (h < 0.8 && w > 10) levels.push((Math.min(...ys) + Math.max(...ys)) / 2 - top);
     }
   }
-  const uniq = Array.from(new Set(levels.map((v) => Math.round(v * 10) / 10))).sort((a, b) => a - b).filter((v) => v > 2 && v < L - 5);
-  let yWaist = uniq.length ? uniq[0] : L * 0.4;
-  let yHip = uniq.length > 1 ? uniq[1] : L * 0.58;
-  if (yHip <= yWaist + 2) yHip = L * 0.58;
-  const yBust = Math.max(8, Math.min(yWaist - 5, L * 0.22));
+  const uniq = Array.from(new Set(levels.map((v) => Math.round(v * 10) / 10))).sort((a, b) => a - b).filter((v) => v > 2);
+  // талия/бёдра — ориентиры тела, они не зависят от длины изделия
+  let yWaist = uniq.length ? uniq[0] : refL * 0.4;
+  let yHip = uniq.length > 1 ? uniq[1] : refL * 0.58;
+  if (yHip <= yWaist + 2) yHip = refL * 0.58;
+  const yBust = Math.max(8, Math.min(yWaist - 5, yWaist * 0.55));
   const bust = widthAt(yBust) || widthAt(yWaist) || 20;
   const hip = Math.min(widthAt(yHip) || bust, bust);
   // прилегание по талии — из построения; ниже бёдер боковой шов прямой, без клёша
   const waist = widthAt(yWaist) || bust * 0.9;
-  const hemRaw = widthAt(L - 2);
-  // клёш показываем, только если низ действительно шире бёдер (у прямого платья — нет)
-  const hem = hemRaw > hip * 1.08 ? hemRaw : hip;
+  // ширина низа не зависит от длины: короткое — то же длинное, обрезанное снизу
+  const hem = hip;
   const shoulder = 0.82 * Math.max(bust, hip);
   const neck = Math.min(8, Math.max(5, 0.35 * shoulder));
   return {
     L, bust: Math.max(bust, waist, hip), waist, hip, hem,
     yBust, yWaist, yHip,
-    shoulder, neck, yTip: 0.04 * L,
-    neckFront: 0.095 * L, neckBack: 0.03 * L,
+    shoulder, neck, yTip: Math.max(3, yWaist * 0.1),
+    neckFront: Math.max(7, yBust * 0.45), neckBack: Math.max(2.5, yBust * 0.14),
     seamFront: (pieces ?? []).filter((p) => RE.front.test(p.name) && !SKIP.test(p.name)).length >= 2,
     seamBack: (pieces ?? []).filter((p) => RE.back.test(p.name) && !SKIP.test(p.name)).length >= 2,
   };
@@ -569,13 +569,14 @@ function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | nu
 
 /** «Надетый» вид изделия (fashion flat) — общий контур переда и спинки. */
 export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: FlatSketchOptions = {}): GarmentSketch {
-  const m = flatMetrics(pieces);
+  const refL0 = opts.referenceLength ?? 140;
+  const m = flatMetrics(pieces, refL0);
   if (!m) return { front: null, back: null, used: {} };
   const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
   const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
   const maxHalf = Math.max(m.bust, m.hip, m.hem);
   // одна и та же опорная длина для всех вариантов: короткое — это длинное, обрезанное снизу
-  const refL = Math.max(opts.referenceLength ?? 140, m.L);
+  const refL = Math.max(refL0, m.L);
   const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, refL + 2));
   const ox = W / 2, oy = pad;
   const P = (x: number, y: number): string => (x * k + ox).toFixed(1) + " " + (y * k + oy).toFixed(1);
