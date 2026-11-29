@@ -1312,6 +1312,9 @@ export default function App() {
   // есть ли у построения своя опция припуска; если есть и она 0 — припуски не рисуем
   const seamInput = useMemo(() => [chain.own, ...chain.elements.map((e) => e.result)].flatMap((r) => r.inputs).find((x) => x.name === "seam_allowance"), [chain]);
   const allowanceOn = showAllowance && (!seamInput || seamInput.value > 0);
+  // подписи точек и деталей: на чертеже их много, при работе с формой они мешают
+  const [namesOn, setNamesOn] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.names") !== "0"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("stroykroy.names", namesOn ? "1" : "0"); } catch { /* ok */ } }, [namesOn]);
 
   const highlights = useMemo(() => {
     const info = activeEase ? EASE_INFO[activeEase as keyof Eases] : undefined;
@@ -1352,12 +1355,12 @@ export default function App() {
   }, [scriptResult, chain]);
   const scriptSvg = useMemo(
     () => leko.renderScriptSvg(drawVars, {
-      showLabels: true, scale: baseScale * zoom, pieces: scriptResult.pieces,
+      showLabels: namesOn, scale: baseScale * zoom, pieces: scriptResult.pieces,
       pieceTransforms: xfNow, activePiece: grab?.key ?? null, margin: hasPieces ? FIELD : 0, showAllowance: allowanceOn,
       showPoints: userView ? "contour" : true, highlights,
       ghost: ghost && ghostOn ? { pieces: ghost.pieces, transforms: ghost.xf } : undefined, ruler: ruler ?? undefined,
     }),
-    [drawVars, scriptResult, baseScale, zoom, xfNow, grab?.key, hasPieces, allowanceOn, userView, highlights, ghost, ghostOn, ruler]
+    [drawVars, scriptResult, baseScale, zoom, xfNow, grab?.key, hasPieces, allowanceOn, userView, highlights, ghost, ghostOn, ruler, namesOn]
   );
 
   // --- Градация: несколько типовых фигур сразу, контуры одного изделия разными цветами в общих координатах ---
@@ -1539,27 +1542,61 @@ export default function App() {
 
   // «Увеличить участок»: 🔍 ▭ — кликнуть два противоположных угла в любом месте чертежа; участок между ними занимает почти всё окно
   const [zoomPick, setZoomPick] = useState<{ first: { fx: number; fy: number } | null } | null>(null);
+
   // углы участка запоминаем долями размера чертежа (svg): при смене масштаба они остаются на том же месте чертежа
   const svgFrac = (x: number, y: number) => {
     const r = canvasRef.current?.querySelector("svg")?.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? { fx: (x - r.left) / r.width, fy: (y - r.top) / r.height } : null;
   };
-  function zoomToRect(A: { fx: number; fy: number }, B: { fx: number; fy: number }, pass = 0) {
-    const root = canvasRef.current; const sr = root?.querySelector("svg")?.getBoundingClientRect();
-    if (!root || !sr) return;
-    const ax = sr.left + A.fx * sr.width, ay = sr.top + A.fy * sr.height, bx = sr.left + B.fx * sr.width, by = sr.top + B.fy * sr.height;
+  /** Экранная точка → мировые координаты чертежа (без привязки к ближайшей точке). */
+  function worldOfPoint(cx: number, cy: number): { x: number; y: number } | null {
+    const svg = canvasRef.current?.querySelector("svg");
+    if (!svg) return null;
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    const minx = Number(svg.getAttribute("data-minx")), miny = Number(svg.getAttribute("data-miny"));
+    const sc = Number(svg.getAttribute("data-scale")), pad = Number(svg.getAttribute("data-pad"));
+    if (!r.width || !vb || !Number.isFinite(sc) || !sc) return null;
+    const k = vb.width / r.width;
+    return { x: ((cx - r.left) * k - pad) / sc + minx, y: ((cy - r.top) * k - pad) / sc + miny };
+  }
+  /** Мировые координаты → экранная точка (по текущему масштабу и прокрутке). */
+  function screenOfWorld(w: { x: number; y: number }): { x: number; y: number } | null {
+    const svg = canvasRef.current?.querySelector("svg");
+    if (!svg) return null;
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    const minx = Number(svg.getAttribute("data-minx")), miny = Number(svg.getAttribute("data-miny"));
+    const sc = Number(svg.getAttribute("data-scale")), pad = Number(svg.getAttribute("data-pad"));
+    if (!r.width || !vb || !Number.isFinite(sc) || !sc) return null;
+    const k = r.width / vb.width;
+    return { x: r.left + (pad + (w.x - minx) * sc) * k, y: r.top + (pad + (w.y - miny) * sc) * k };
+  }
+  // Участок запоминаем в мировых координатах: после смены масштаба доли экрана уже не те,
+  // из-за этого раньше увеличивалось не то место.
+  function zoomToRect(A: { fx: number; fy: number }, B: { fx: number; fy: number }, pass = 0, Wa?: { x: number; y: number }, Wb?: { x: number; y: number }) {
+    const root = canvasRef.current; const svg = root?.querySelector("svg");
+    if (!root || !svg) return;
+    if (!Wa || !Wb) {
+      const r = svg.getBoundingClientRect();
+      Wa = worldOfPoint(r.left + A.fx * r.width, r.top + A.fy * r.height) ?? undefined;
+      Wb = worldOfPoint(r.left + B.fx * r.width, r.top + B.fy * r.height) ?? undefined;
+      if (!Wa || !Wb) return;
+    }
+    const sa = screenOfWorld(Wa), sb = screenOfWorld(Wb);
+    if (!sa || !sb) return;
     const cs = getComputedStyle(root);
     const availW = root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
     const availH = root.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4;
-    const w = Math.max(Math.abs(ax - bx), 20), h = Math.max(Math.abs(ay - by), 20);
+    const w = Math.max(Math.abs(sa.x - sb.x), 20), h = Math.max(Math.abs(sa.y - sb.y), 20);
     const k = Math.min(availW / (w * 1.05), availH / (h * 1.05));
-    if (pass < 2 && Math.abs(k - 1) > 0.02) {
+    if (pass < 3 && Math.abs(k - 1) > 0.02) {
       setZoom((z) => Math.min(60, z * k));
-      requestAnimationFrame(() => requestAnimationFrame(() => zoomToRect(A, B, pass + 1)));
+      requestAnimationFrame(() => requestAnimationFrame(() => zoomToRect(A, B, pass + 1, Wa, Wb)));
       return;
     }
+    const pa = screenOfWorld(Wa), pb = screenOfWorld(Wb);
+    if (!pa || !pb) return;
     const rr = root.getBoundingClientRect();
-    const cx = (ax + bx) / 2 - rr.left + root.scrollLeft, cy = (ay + by) / 2 - rr.top + root.scrollTop;
+    const cx = (pa.x + pb.x) / 2 - rr.left + root.scrollLeft, cy = (pa.y + pb.y) / 2 - rr.top + root.scrollTop;
     root.scrollTo(Math.max(0, cx - root.clientWidth / 2), Math.max(0, cy - root.clientHeight / 2));
   }
   const [zoomMouse, setZoomMouse] = useState<{ x: number; y: number } | null>(null);
@@ -2740,6 +2777,7 @@ export default function App() {
           <div className="sv-row" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minHeight: 30 }}>
             <button onClick={() => setZoom((z) => z / 1.25)} title="Уменьшить">🔍−</button>
             <button onClick={() => setZoom((z) => z * 1.25)} title="Увеличить">🔍+</button>
+            <button data-labels onClick={() => setNamesOn((v) => !v)} style={{ fontWeight: namesOn ? "bold" : "normal", background: namesOn ? undefined : "#ffe9b0" }} title="Показывать названия точек и деталей на чертеже">Аа</button>
             <button data-zoom-points onClick={() => { if (zoomPick) setZoomPick(null); else { setZoomPick({ first: null }); showNotice("Кликните в любом месте чертежа — первый угол участка, затем противоположный угол. Esc — отмена."); } }} style={{ fontWeight: zoomPick ? "bold" : "normal", background: zoomPick ? "#ffe9b0" : undefined }} title="Увеличить участок: нажмите, кликните в любом месте чертежа (первый угол), затем в другом (противоположный угол) — участок станет почти во весь экран">🔍 ▭</button>
             <button data-zoom-fit onClick={() => fitToWindow()} title="Вписать весь чертёж со всеми деталями в окно">100%</button>
             <span style={{ fontSize: 11, color: "#5a6b62", minWidth: 34 }}>{Math.round(zoom * 100)}%</span>
