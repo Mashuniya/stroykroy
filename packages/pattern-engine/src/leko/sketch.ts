@@ -486,6 +486,8 @@ export interface FlatSketchOptions {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  /** Опорная длина (см): все длины рисуются в одном масштабе, меняется только низ. */
+  referenceLength?: number;
 }
 
 interface FlatMetrics {
@@ -572,7 +574,9 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
   const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
   const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
   const maxHalf = Math.max(m.bust, m.hip, m.hem);
-  const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, m.L + 2));
+  // одна и та же опорная длина для всех вариантов: короткое — это длинное, обрезанное снизу
+  const refL = Math.max(opts.referenceLength ?? 140, m.L);
+  const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, refL + 2));
   const ox = W / 2, oy = pad;
   const P = (x: number, y: number): string => (x * k + ox).toFixed(1) + " " + (y * k + oy).toFixed(1);
   const path = (kind: "front" | "back"): string => {
