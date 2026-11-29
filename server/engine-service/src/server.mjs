@@ -3,7 +3,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import https from "node:https";
-import { previewSvg, checkSelection, buildFiles, selfTest, selfTestText } from "./core.mjs";
+import { previewSvg, checkSelection, buildFiles, selfTest, selfTestText, variantThumbs } from "./core.mjs";
 import { loadAllModels } from "./selftest.mjs";
 import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,14 @@ let resvg = null;
 try { resvg = (await import("@resvg/resvg-js")).Resvg; } catch { /* нет растеризатора — отдаём SVG */ }
 
 const cache = new Map(); // id → { mtime, model }
+// Картинки вариантов опции кешируем: построение всех значений дорогое, а меняется только выбор
+const variantCache = new Map();
+function omitOption(options, name) {
+  if (!options || typeof options !== "object") return {};
+  const out = { ...options };
+  delete out[name];
+  return out;
+}
 function loadModel(id) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id) || id.includes("..")) return null;
   const file = path.join(MODELS_DIR, id + ".json");
@@ -114,10 +122,11 @@ http.createServer((req, res) => {
   const isValidate = req.method === "POST" && url.pathname === "/api/validate";
   const isFiles = req.method === "POST" && url.pathname === "/api/files";
   const isSelftest = req.method === "POST" && url.pathname === "/api/selftest";
+  const isVariants = req.method === "POST" && url.pathname === "/api/variants";
   const internal = isValidate || isFiles || isSelftest;
   // /api/validate и /api/files — только для сайта с этого же сервера: через nginx приходит заголовок X-Real-IP, такие запросы не пускаем
   if (internal && req.headers["x-real-ip"] !== undefined) return send(res, 403, { error: "forbidden" });
-  if (req.method !== "POST" || (url.pathname !== "/api/preview" && !internal)) return send(res, 404, { error: "not found" });
+  if (req.method !== "POST" || (url.pathname !== "/api/preview" && url.pathname !== "/api/variants" && !internal)) return send(res, 404, { error: "not found" });
   const ip = String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
   if (!internal && limited(ip)) return send(res, 429, { error: "Слишком часто. Подождите минуту." });
   let size = 0;
@@ -150,6 +159,38 @@ http.createServer((req, res) => {
     }
     const model = typeof body.model === "string" ? loadModel(body.model) : null;
     if (!model) return send(res, 404, { error: "Модель не найдена" });
+    if (isVariants) {
+      try {
+        const piece = ["front", "back", "hem"].includes(body.piece) ? body.piece : "front";
+        const part = body.part === "bottom" ? "bottom" : "top";
+        const option = String(body.option ?? "");
+        // Миниатюры — схема формы, размер не важен: строим на типовой фигуре модели и кешируем на диске,
+        // чтобы первый покупатель не ждал полминуты, а остальные получали готовое.
+        const file = thumbsPath(model.id, option, piece, part);
+        let modelMtime = 0;
+        try { modelMtime = fs.statSync(path.join(MODELS_DIR, model.id + ".json")).mtimeMs; } catch { /* нет файла */ }
+        let payload = null;
+        try {
+          const st = fs.statSync(file);
+          if (st.mtimeMs >= modelMtime) payload = JSON.parse(fs.readFileSync(file, "utf8"));
+        } catch { /* ещё не построено */ }
+        if (!payload) {
+          const out = variantThumbs(model, {}, { option, piece, part, size: Number(body.size) || 84 });
+          payload = out.error ? { ok: false, error: out.error } : { ok: true, part: out.part, piece: out.piece, items: out.items };
+          if (!out.error) {
+            try {
+              fs.mkdirSync(THUMBS_DIR, { recursive: true });
+              fs.writeFileSync(file, JSON.stringify(payload));
+            } catch (e) { console.error("thumbs write:", e.message); }
+          }
+        }
+        send(res, 200, payload);
+      } catch (e) {
+        console.error("variants:", e);
+        send(res, 500, { ok: false, error: "failed" });
+      }
+      return;
+    }
     if (isFiles) {
       try {
         const out = buildFiles(model, body.selection && typeof body.selection === "object" ? body.selection : {}, {

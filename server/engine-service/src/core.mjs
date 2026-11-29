@@ -559,6 +559,7 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
   if (r.ch.own.ошибка) failures.push(errText(r.base.name, r.ch.own.ошибка, r.base.script));
   for (const e of r.ch.elements) if (e.result.ошибка) failures.push(errText(`${e.role} «${e.c.name}»`, e.result.ошибка, e.c.script));
   const raw = r.ch.pieces;
+  if (process.env.SK_DEBUG_PIECES) console.error(JSON.stringify({ pieces: raw.map((p) => p.name), elements: r.ch.elements.map((e) => ({ role: e.role, name: e.c.name, err: e.result.ошибка || null, pieces: (e.result.pieces || []).map((p) => p.name) })) }));
   if (failures.length || !raw.length) {
     return { error: failures.length ? failures.join("\n") : "Построение не дало ни одной детали", problem: diagnose(model, sel, r), svg: null, describe: form(), debug: debugInfo(r, sel, model) };
   }
@@ -594,6 +595,66 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
   return { error: null, svg, width: w, height: h, changed, describe: form() };
 }
 
+
+/**
+ * Картинки значений опции: для каждого значения строим чертёж и рисуем контур переда/спинки —
+ * верх (горловины) или низ (форма низа). Так же показывает варианты панель «Рисунок» в мастерской.
+ */
+export function variantThumbs(model, sel = {}, { option, piece = "front", part = "top", size = 84 } = {}) {
+  const base = resolve(model, sel);
+  const opt = optionList(base.ch, base.base).find((o) => o.name === option);
+  if (!opt || !opt.values || opt.values.length < 2) return { error: "no values" };
+  const ptsOf = (p) => {
+    if (!p) return null;
+    const src = p.outline.points;
+    const step = src.length > 160 ? 2 : 1;
+    const out = [];
+    for (let i = 0; i < src.length; i += step) out.push({ x: Math.round(src[i].x * 10) / 10, y: Math.round(src[i].y * 10) / 10 });
+    return out;
+  };
+  const items = [];
+  for (const v of opt.values) {
+    let pieces = [];
+    try {
+      pieces = resolve(model, { ...sel, options: { ...(sel.options || {}), [option]: v.value } }).ch.pieces || [];
+    } catch { pieces = []; }
+    const front = pieces.find((p) => /перед|front/i.test(p.name));
+    const back = pieces.find((p) => /спинк|back/i.test(p.name));
+    items.push({ value: v.value, label: v.label, front: ptsOf(front), back: ptsOf(back) });
+  }
+  const lists = [];
+  for (const it of items) {
+    if (piece !== "back" && it.front) lists.push(it.front);
+    if (piece !== "front" && it.back) lists.push(it.back);
+  }
+  if (!lists.length) return { error: "no pieces" };
+  const all = lists.flat();
+  const x0 = Math.min(...all.map((p) => p.x)), x1 = Math.max(...all.map((p) => p.x));
+  const y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
+  const d = Math.max(10, (y1 - y0) * (part === "bottom" ? 0.3 : 0.42));
+  const win = part === "bottom" ? { x0, x1, y0: y1 - d, y1 } : { x0, x1, y0, y1: y0 + d };
+  const two = piece === "hem";
+  const S = Math.max(48, Math.min(120, Math.round(size)));
+  const W = two ? S * 2 : S;
+  const k = (S - 8) / Math.max(win.x1 - win.x0, win.y1 - win.y0, 1);
+  const path = (pts, ox) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(ox + 4 + (p.x - win.x0) * k).toFixed(1)} ${(4 + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
+  const drawn = items.map((it, idx) => {
+    const clip = `v${idx}`;
+    if (!two) {
+      const p = piece === "back" ? it.back : it.front;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, 0)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+      return { value: it.value, label: it.label, svg };
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
+      + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
+      + `<g clip-path="url(#${clip}a)"><path d="${path(it.front, 0)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
+      + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
+      + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
+      + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
+    return { value: it.value, label: it.label, svg };
+  });
+  return { error: null, part, piece, items: drawn };
+}
 
 // ---------------------------------------------------------------- самопроверка алгоритмов по базе типовых размеров
 

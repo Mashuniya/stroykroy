@@ -84,6 +84,14 @@
     return [o.name, o.title, o.usable === false ? 0 : 1, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || ''];
   }
 
+  // Опции формы (горловины, низ трусов): покупатель выбирает значение по картинкам,
+  // как в мастерской — текстом эти формы не описать.
+  var VARIANT_OPTIONS = {
+    opt_5: { piece: 'front', part: 'top' },
+    opt_6: { piece: 'back', part: 'top' },
+    opt_31: { piece: 'hem', part: 'bottom' },
+  };
+
   // Предыдущий выбор: вместе с ним сервер сравнит чертежи и скажет, какие детали изменились
   var pendingPrev = null;
 
@@ -1022,6 +1030,11 @@
     var labelEl = h('label', { class: 'sk-opt__label', text: o.title });
     head.appendChild(labelEl);
     if (o.usable === false) head.appendChild(h('span', { class: 'sk-opt__badge', text: 'не влияет' }));
+    if (VARIANT_OPTIONS[o.name] && o.values) {
+      var pics = h('button', { type: 'button', class: 'sk-opt__pics', text: 'Картинками', title: 'Выбрать вариант по картинкам' });
+      pics.addEventListener('click', function () { openVariantPicker(o); });
+      head.appendChild(pics);
+    }
     row.appendChild(head);
     var desc = OPTION_HINTS[o.name];
     if (desc) row.appendChild(h('div', { class: 'sk-opt__desc', text: desc }));
@@ -1074,6 +1087,56 @@
       if (o.hint) row.appendChild(h('div', { class: 'sk-hint', text: o.hint }));
     }
     return row;
+  }
+
+  /* ---------- выбор значения по картинкам (горловины, форма низа) ---------- */
+  function openVariantPicker(o) {
+    var v = VARIANT_OPTIONS[o.name];
+    if (!v) return;
+    var box = h('div', { class: 'sk-vars', role: 'dialog', 'aria-label': o.title });
+    var head = h('div', { class: 'sk-vars__head' });
+    head.appendChild(h('div', { class: 'sk-vars__title', text: o.title }));
+    var close = h('button', { type: 'button', class: 'sk-vars__close', text: 'Закрыть ✕' });
+    head.appendChild(close);
+    var msg = h('div', { class: 'sk-vars__msg', text: 'Строю картинки… Первый раз это может занять до полуминуты.' });
+    var grid = h('div', { class: 'sk-vars__grid' });
+    box.appendChild(head);
+    box.appendChild(msg);
+    box.appendChild(grid);
+    document.body.appendChild(box);
+    document.body.classList.add('sk-fs-open');
+    function done() {
+      box.parentNode && box.parentNode.removeChild(box);
+      document.body.classList.remove('sk-fs-open');
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) { if (e.key === 'Escape') done(); }
+    close.addEventListener('click', done);
+    document.addEventListener('keydown', onKey);
+    var url = cfg.api.replace(/preview(\/)?$/, 'variants');
+    fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: cfg.model, option: o.name, piece: v.piece, part: v.part, size: 84 })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.ok) { msg.textContent = 'Не удалось построить картинки. Попробуйте позже.'; return; }
+      msg.style.display = 'none';
+      j.items.forEach(function (it) {
+        var cur = String(it.value) === String(o.value);
+        var b = h('button', { type: 'button', class: 'sk-vars__item' + (cur ? ' is-current' : ''), title: it.label });
+        b.innerHTML = it.svg;
+        var lab = it.label && !/^вариант \d/.test(it.label) ? it.label : String(it.value);
+        b.appendChild(h('span', { class: 'sk-vars__label', text: lab }));
+        b.addEventListener('click', function () {
+          pendingPrev = JSON.parse(JSON.stringify(sel));
+          sel.options[o.name] = Number(it.value);
+          request(true);
+          done();
+        });
+        grid.appendChild(b);
+      });
+    }).catch(function () {
+      msg.textContent = 'Нет связи с сервером чертежей. Попробуйте позже.';
+    });
   }
 
   // Обновляет значения уже нарисованных опций, не трогая поле, в котором сейчас курсор.
