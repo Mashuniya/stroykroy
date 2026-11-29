@@ -184,7 +184,12 @@ http.createServer((req, res) => {
       if (r.changed) out.changed = r.changed;
       if (r.problem) out.problem = r.problem;
       if (r.error) reportError(body.model, model, r.error, r.debug, req);
-      if (r.svg) Object.assign(out, toImage(r.svg, 1000));
+      if (r.svg) {
+        // Ширину картинки можно попросить больше стандартной (полноэкранный просмотр), но не без предела
+        const wanted = Number(body.width);
+        const imgWidth = Number.isFinite(wanted) ? Math.min(2000, Math.max(400, Math.round(wanted))) : 1000;
+        Object.assign(out, toImage(r.svg, imgWidth));
+      }
       out.ms = Date.now() - t0;
       send(res, 200, out);
     } catch (e) {

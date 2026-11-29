@@ -591,6 +591,15 @@
     close.addEventListener('click', done);
     box.addEventListener('click', function (e) { if (e.target === box) done(); });
     document.addEventListener('keydown', onKey);
+    // на большом экране просим картинку в большем разрешении: сразу показываем прежнюю, затем подменяем
+    if (window.fetch) {
+      fetch(cfg.api, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: cfg.model, selection: sel, width: 1600 })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.image && box.parentNode) im.src = j.image;
+      }).catch(function () { /* осталась картинка из превью */ });
+    }
   }
 
   /* ---------- телефон: чертёж уменьшается и закрепляется полоской сверху при прокрутке ---------- */
