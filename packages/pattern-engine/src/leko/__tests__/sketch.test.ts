@@ -1,4 +1,4 @@
-import { dropContourSpikes, fullPanelOutline, garmentSketchSvg, pickPanelPiece, roundNeckline, type SketchPiece } from "../sketch.js";
+import { dropContourSpikes, fullPanelOutline, garmentFlatSvg, garmentSketchSvg, pickPanelPiece, roundNeckline, type SketchPiece } from "../sketch.js";
 
 let failed = false;
 const ok = (c: boolean, m: string) => { console.log(c ? "ok:" : "FAIL:", m); if (!c) failed = true; };
@@ -88,6 +88,13 @@ const centerY = Math.max(...rounded.filter((p) => Math.abs(p.x - 10) < 0.5).map(
 ok(centerY < 12, `V-образная горловина заменена дугой (${centerY.toFixed(1)} < 12)`);
 const shallow = roundNeckline(vNeck.map((p) => (p.y === 12 ? { ...p, y: 4 } : p)), 10);
 ok(Math.max(...shallow.filter((p) => Math.abs(p.x - 10) < 0.5).map((p) => p.y)) <= 4.5, "уже круглая горловина не перестраивается");
+
+// --- «надетый» вид изделия: общий контур переда/спинки, узкая пройма, вытачки
+const flat = garmentFlatSvg(pieces);
+ok(!!flat.front && !!flat.back, "вид изделия: есть перед и спинка");
+ok(flat.front!.includes('width="600"') && flat.front!.includes('height="800"'), "вид изделия: 600×800");
+ok(flat.used.front === "Перед" && flat.used.back === "Спинка", "вид изделия: детали переда/спинки");
+ok(flat.front!.includes('stroke-width="1.1"'), "вид изделия: вытачки нарисованы");
 
 if (failed) throw new Error("рисунок изделия: есть ошибки");
 console.log("все проверки рисунка пройдены");

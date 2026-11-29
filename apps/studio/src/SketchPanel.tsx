@@ -224,6 +224,37 @@ export default function SketchPanel(props: {
   }
 
 
+  /** Основа «вид изделия» (fashion flat): общий контур переда/спинки, узкая пройма, вытачки. */
+  async function buildBase() {
+    if (!buildPieces || geomBusy) return;
+    setGeomBusy(true); setGeomBad(false); setGeomNote("");
+    try {
+      const pieces = buildPieces();
+      const sk = leko.garmentFlatSvg(pieces, { width: 600, height: 800 });
+      if (!sk.front) {
+        setGeomBad(true);
+        setGeomNote("Не нашлась деталь переда — основу не из чего собрать.");
+        return;
+      }
+      if (full && !window.confirm("Поставить основу вместо рисунка? Картинки по значениям опций будут потеряны; точки привязки (проймы, горловина) останутся — их надо будет проверить.")) return;
+      const front = await svgToPngDataUrl(sk.front, 600, 800);
+      const back = sk.back ? await svgToPngDataUrl(sk.back, 600, 800) : null;
+      const next: Sketch = { src: front.src, w: front.w, h: front.h };
+      if (full?.anchors) next.anchors = full.anchors;
+      if (back) next.back = { ...(full?.back ?? {}), ...back };
+      else if (full?.back) next.back = full.back;
+      if (next.back) { delete next.back.variants; delete next.back.variantOption; delete next.back.variantValues; }
+      onChangeFull(next);
+      setGeomNote(`Основа: ${sk.used.front ?? "перед"}${back ? " + " + (sk.used.back ?? "спинка") : " (спинка не найдена)"}.`
+        + (full?.anchors || full?.back ? " Точки привязки остались прежние — проверьте." : ""));
+    } catch (e) {
+      setGeomBad(true);
+      setGeomNote("Не получилось: " + ((e as Error).message || String(e)));
+    } finally {
+      setGeomBusy(false);
+    }
+  }
+
   async function upload(files: FileList | null) {
     const f = files?.[0];
     if (!f) return;
@@ -298,30 +329,39 @@ export default function SketchPanel(props: {
         </div>
         {isBase && buildPieces && (
           <div data-panel="sketch-geom" style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "5px 7px", background: "#fff", display: "grid", gap: 5 }}>
-            <div style={{ fontWeight: "bold" }}>Черновик из чертежа (не силуэт-основа)</div>
+            <div style={{ fontWeight: "bold" }}>Основа «вид изделия» (fashion flat)</div>
             <div style={{ color: "#5a6b62" }}>
-              Контур переда и спинки по деталям текущего варианта — для проверки и как шаблон для обводки.
-              Для сайта нужен <b>рисованный силуэт-основа</b>: загрузите его кнопкой «Загрузить рисунок» ниже.
+              Общий контур переда и спинки: боковые швы, низ и линия плеча совпадают, проймы узкие и разные
+              для переда/спинки, горловины разные, вытачки на месте. Шов по середине — только если деталей две.
               Рукава и воротники накладываются отдельно по точкам привязки, как и раньше.
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button data-sketch-auto="build" disabled={geomBusy} onClick={() => void buildFromGeometry()} style={btn}>
-                {geomBusy ? "Собираю…" : "⟳ Собрать черновик из чертежа"}
+              <button data-sketch-base="build" disabled={geomBusy} onClick={() => void buildBase()} style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#e3f3ee" }}>
+                {geomBusy ? "Собираю…" : "◨ Собрать основу (вид изделия)"}
               </button>
-              <label style={{ color: "#5a6b62" }}>деталь:{" "}
-                <select data-sketch-auto="half" value={halfMode} onChange={(e) => setHalfMode(e.target.value as "auto" | "yes" | "no")}>
-                  <option value="auto">определить сама</option>
-                  <option value="yes">половина (развернуть)</option>
-                  <option value="no">целая</option>
-                </select>
-              </label>
-              <label style={{ color: "#5a6b62" }}>горловина:{" "}
-                <select data-sketch-auto="neck" value={neckMode} onChange={(e) => setNeckMode(e.target.value as "as" | "round")}>
-                  <option value="round">круглая</option>
-                  <option value="as">как в чертеже</option>
-                </select>
-              </label>
+              <span style={{ color: "#5a6b62" }}>или загрузите свой рисунок кнопкой ниже</span>
             </div>
+            <details style={{ borderTop: "1px solid #dfe8e2", paddingTop: 4 }}>
+              <summary style={{ cursor: "pointer", color: "#5a6b62", fontSize: 11.5 }}>Черновик из лекала (не основа)</summary>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                <button data-sketch-auto="build" disabled={geomBusy} onClick={() => void buildFromGeometry()} style={btn}>
+                  {geomBusy ? "Собираю…" : "⟳ Собрать черновик из чертежа"}
+                </button>
+                <label style={{ color: "#5a6b62" }}>деталь:{" "}
+                  <select data-sketch-auto="half" value={halfMode} onChange={(e) => setHalfMode(e.target.value as "auto" | "yes" | "no")}>
+                    <option value="auto">определить сама</option>
+                    <option value="yes">половина (развернуть)</option>
+                    <option value="no">целая</option>
+                  </select>
+                </label>
+                <label style={{ color: "#5a6b62" }}>горловина:{" "}
+                  <select data-sketch-auto="neck" value={neckMode} onChange={(e) => setNeckMode(e.target.value as "as" | "round")}>
+                    <option value="round">круглая</option>
+                    <option value="as">как в чертеже</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             {geomNote && <div data-sketch-auto="note" style={{ color: geomBad ? "#b03a2e" : "#2f6f4f" }}>{geomNote}</div>}
           </div>
         )}

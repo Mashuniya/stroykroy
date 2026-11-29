@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Рисунок изделия для каталога: технический эскиз (fashion flat) переда и спинки.
  *
  * Берём детали построения текущего варианта: контур переда/спинки — это вид изделия
@@ -471,3 +471,154 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
   }
   return { front: out.front, back: out.back, used };
 }
+
+/* ------------------------------------------------------------------ *
+ * «Надетый» вид изделия (fashion flat): общий контур на перед и спинку,
+ * узкая пройма, разные горловины/проймы, вытачки.
+ * Размеры картинки — не лекало: берём из построения только пропорции
+ * (длину, ширину по груди/талии/бёдрам, положение талии и бёдер).
+ * ------------------------------------------------------------------ */
+
+export interface FlatSketchOptions {
+  width?: number;
+  height?: number;
+  padding?: number;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+}
+
+interface FlatMetrics {
+  L: number;
+  bust: number; waist: number; hip: number; hem: number;
+  yBust: number; yWaist: number; yHip: number;
+  shoulder: number; neck: number; yTip: number;
+  neckFront: number; neckBack: number;
+  seamFront: boolean; seamBack: boolean;
+}
+
+function crossingsAt(v: SketchPoint[], y: number): number[] {
+  const xs: number[] = [];
+  for (let i = 0; i < v.length; i++) {
+    const a = v[i], b = v[(i + 1) % v.length];
+    if ((a.y - y) * (b.y - y) > 0) continue;
+    if (Math.abs(a.y - b.y) < 1e-9) { xs.push(a.x, b.x); continue; }
+    const t = (y - a.y) / (b.y - a.y);
+    if (t >= -1e-6 && t <= 1 + 1e-6) xs.push(a.x + t * (b.x - a.x));
+  }
+  return xs;
+}
+
+function halfWidthAt(v: SketchPoint[], axis: number, y: number): number {
+  const xs = crossingsAt(v, y).map((x) => Math.abs(x - axis));
+  return xs.length ? Math.max(...xs) : 0;
+}
+
+function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | null {
+  const frontPc = pickPanelPiece(pieces, "front");
+  const backPc = pickPanelPiece(pieces, "back");
+  if (!frontPc && !backPc) return null;
+  const fg = frontPc ? preparePanel(frontPc) : null;
+  const bg = backPc ? preparePanel(backPc) : null;
+  const panels = [fg, bg].filter(Boolean) as PanelGeometry[];
+  if (!panels.length) return null;
+  const boxes = panels.map((g) => outlineBox(g.points));
+  const top = Math.min(...boxes.map((b) => b.y0));
+  const L = Math.max(...boxes.map((b) => b.y1 - top));
+  const axisOf = (g: PanelGeometry) => g.axis ?? (outlineBox(g.points).x0 + outlineBox(g.points).x1) / 2;
+  const widthAt = (y: number): number => {
+    const ws = panels.map((g) => halfWidthAt(g.points, axisOf(g), top + y)).filter((w) => w > 2);
+    return ws.length ? Math.max(...ws) : 0;
+  };
+  // талия и бёдра — по горизонтальным внутренним линиям (линии талии/бёдер в построении)
+  const levels: number[] = [];
+  for (const pc of [frontPc, backPc]) {
+    for (const line of pc?.inner ?? []) {
+      const pts = line.points;
+      if (pts.length < 2) continue;
+      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+      const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+      if (h < 0.8 && w > 10) levels.push((Math.min(...ys) + Math.max(...ys)) / 2 - top);
+    }
+  }
+  const uniq = Array.from(new Set(levels.map((v) => Math.round(v * 10) / 10))).sort((a, b) => a - b).filter((v) => v > 2 && v < L - 5);
+  let yWaist = uniq.length ? uniq[0] : L * 0.4;
+  let yHip = uniq.length > 1 ? uniq[1] : L * 0.58;
+  if (yHip <= yWaist + 2) yHip = L * 0.58;
+  const yBust = Math.max(8, Math.min(yWaist - 5, L * 0.22));
+  const bust = widthAt(yBust) || widthAt(yWaist) || 20;
+  const waist = Math.min(widthAt(yWaist) || bust * 0.9, bust * 0.86);
+  const hip = Math.min(widthAt(yHip) || bust, bust);
+  const hemRaw = widthAt(L - 2);
+  const hem = hemRaw > 0.8 * hip ? hemRaw : hip;
+  const shoulder = 0.82 * Math.max(bust, hip);
+  const neck = Math.min(8, Math.max(5, 0.35 * shoulder));
+  return {
+    L, bust: Math.max(bust, waist, hip), waist, hip, hem,
+    yBust, yWaist, yHip,
+    shoulder, neck, yTip: 0.04 * L,
+    neckFront: 0.095 * L, neckBack: 0.03 * L,
+    seamFront: (pieces ?? []).filter((p) => RE.front.test(p.name) && !SKIP.test(p.name)).length >= 2,
+    seamBack: (pieces ?? []).filter((p) => RE.back.test(p.name) && !SKIP.test(p.name)).length >= 2,
+  };
+}
+
+/** «Надетый» вид изделия (fashion flat) — общий контур переда и спинки. */
+export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: FlatSketchOptions = {}): GarmentSketch {
+  const m = flatMetrics(pieces);
+  if (!m) return { front: null, back: null, used: {} };
+  const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
+  const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
+  const maxHalf = Math.max(m.bust, m.hip, m.hem);
+  const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, m.L + 2));
+  const ox = W / 2, oy = pad;
+  const P = (x: number, y: number): string => (x * k + ox).toFixed(1) + " " + (y * k + oy).toFixed(1);
+  const path = (kind: "front" | "back"): string => {
+    const d = kind === "front" ? m.neckFront : m.neckBack;
+    const armR = kind === "front"
+      ? `C ${P(m.shoulder + 0.02 * m.bust, 0.105 * m.L)} ${P(m.bust - 0.15 * m.bust, 0.16 * m.L)} ${P(m.bust, m.yBust)}`
+      : `C ${P(m.shoulder + 0.06 * m.bust, 0.085 * m.L)} ${P(m.bust - 0.08 * m.bust, 0.145 * m.L)} ${P(m.bust, m.yBust)}`;
+    const armL = kind === "front"
+      ? `C ${P(-m.bust + 0.09 * m.bust, 0.16 * m.L)} ${P(-m.shoulder - 0.07 * m.bust, 0.105 * m.L)} ${P(-m.shoulder, m.yTip)}`
+      : `C ${P(-m.bust + 0.036 * m.bust, 0.145 * m.L)} ${P(-m.shoulder - 0.11 * m.bust, 0.085 * m.L)} ${P(-m.shoulder, m.yTip)}`;
+    const sideR = `C ${P(m.bust, m.yBust + 0.05 * m.L)} ${P(m.waist, m.yWaist - 0.06 * m.L)} ${P(m.waist, m.yWaist)}`
+      + ` C ${P(m.waist, m.yWaist + 0.08 * m.L)} ${P(m.hip - 0.5, m.yHip - 0.06 * m.L)} ${P(m.hip, m.yHip)}`
+      + ` C ${P(m.hip + 0.3, m.yHip + 0.14 * m.L)} ${P(m.hem, m.yHip + 0.28 * m.L)} ${P(m.hem, m.L)}`;
+    const sideL = `C ${P(-m.hem, m.yHip + 0.28 * m.L)} ${P(-m.hip - 0.3, m.yHip + 0.14 * m.L)} ${P(-m.hip, m.yHip)}`
+      + ` C ${P(-m.hip + 0.5, m.yHip - 0.06 * m.L)} ${P(-m.waist, m.yWaist + 0.08 * m.L)} ${P(-m.waist, m.yWaist)}`
+      + ` C ${P(-m.waist, m.yWaist - 0.06 * m.L)} ${P(-m.bust, m.yBust + 0.05 * m.L)} ${P(-m.bust, m.yBust)}`;
+    const hem = `C ${P(m.hem / 2, m.L + 1)} ${P(-m.hem / 2, m.L + 1)} ${P(-m.hem, m.L)}`;
+    const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
+    return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
+  };
+  const darts = (kind: "front" | "back"): string => {
+    const list: string[] = [];
+    if (kind === "front") {
+      list.push(`M ${P(m.bust - 1, m.yBust - 1)} C ${P(0.72 * m.bust, m.yBust - 1.5)} ${P(0.55 * m.bust, m.yBust + 0.5)} ${P(0.45 * m.bust, m.yBust + 1)}`);
+      list.push(`M ${P(-m.bust + 1, m.yBust - 1)} C ${P(-0.72 * m.bust, m.yBust - 1.5)} ${P(-0.55 * m.bust, m.yBust + 0.5)} ${P(-0.45 * m.bust, m.yBust + 1)}`);
+    } else {
+      list.push(`M ${P(0.62 * m.shoulder, 0.8)} L ${P(0.57 * m.shoulder, 0.07 * m.L)}`);
+      list.push(`M ${P(-0.62 * m.shoulder, 0.8)} L ${P(-0.57 * m.shoulder, 0.07 * m.L)}`);
+    }
+    const wx = 0.38 * m.bust;
+    for (const sign of [1, -1]) {
+      list.push(`M ${P(sign * wx, m.yBust + 3)} C ${P(sign * 0.27 * m.bust, m.yWaist - 2)} ${P(sign * 0.27 * m.bust, m.yWaist + 6)} ${P(sign * 0.33 * m.bust, m.yHip + 12)}`);
+    }
+    const seam = kind === "front" ? m.seamFront : m.seamBack;
+    if (seam) list.push(`M ${P(0, kind === "front" ? m.neckFront : m.neckBack)} L ${P(0, m.L)}`);
+    return list.map((d) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="1.1" stroke-linecap="round"/>`).join("");
+  };
+  const one = (kind: "front" | "back"): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`
+    + `<path d="${path(kind)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`
+    + darts(kind)
+    + `</svg>`;
+  const used: GarmentSketch["used"] = {};
+  const fpc = pickPanelPiece(pieces, "front"), bpc = pickPanelPiece(pieces, "back");
+  if (fpc) used.front = fpc.name;
+  if (bpc) used.back = bpc.name;
+  return { front: one("front"), back: one("back"), used };
+}
+
+
+
