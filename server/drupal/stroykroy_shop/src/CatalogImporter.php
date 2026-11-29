@@ -365,6 +365,9 @@ class CatalogImporter {
     }
     if (!empty($sk['variants'])) {
       $sk['variantOption'] = $opt;
+      if (($src['variantMode'] ?? '') === 'overlay') {
+        $sk['variantMode'] = 'overlay';
+      }
     }
   }
 

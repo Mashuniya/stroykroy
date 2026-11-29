@@ -310,6 +310,22 @@
     }
     return es;
   }
+  // рисунок основы для текущего значения опции (горловина, длина, силуэт): варианты у переда и у спины свои
+  function baseView(view) {
+    var b = cfg.sketch;
+    if (!b) return null;
+    var v = view === 'back' ? b.back : b;
+    if (v && v.variantOption && v.variants) {
+      var o = (form ? form.options || [] : []).filter(function (x) { return x.name === v.variantOption; })[0];
+      var val = o ? o.value : (sel.options ? sel.options[v.variantOption] : undefined);
+      var vs = v.variants[String(val)];
+      if (vs) {
+        if (v.variantMode === 'overlay') return Object.assign({}, v, { patch: vs });
+        return Object.assign({}, v, { src: vs.src, w: vs.w, h: vs.h });
+      }
+    }
+    return v;
+  }
   // куда приклеить: рукав — две точки на правой пройме, левая получается зеркально (относительно вертикали через середину основы)
   function sideFits(kind, a, W) {
     if (!a) return [];
@@ -326,7 +342,7 @@
   // view: 'front' | 'back'; у основы и у каждого элемента вид сзади лежит во вложенном поле back
   function viewOf(sk, view) { return sk ? (view === 'back' ? sk.back : sk) : null; }
   function sketchLayers(view) {
-    var sk = viewOf(cfg.sketch, view), all = cfg.elementSketches || {};
+    var sk = baseView(view), all = cfg.elementSketches || {};
     if (!sk || !sk.src) return null;
     var layers = [];
     (form ? (form.elements || []).concat(form.fixedElements || []) : []).forEach(function (e) {
@@ -341,12 +357,13 @@
   }
   var sketchCache = {}; // view → { sig, url }
   function renderSketch(view, done) {
-    var sk = viewOf(cfg.sketch, view);
+    var sk = baseView(view);
     var layers = sketchLayers(view);
     if (!layers) { sketchCache[view] = null; return done(null); }
-    var sig = sk.src + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
+    var patch = sk.patch || null;
+    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
-    var todo = [sk.src].concat(layers.map(function (l) { return l.src; }));
+    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(layers.map(function (l) { return l.src; }));
     var left = todo.length;
     todo.forEach(function (u) {
       loadImg(u, function () {
@@ -374,6 +391,7 @@
         }
         layers.filter(function (l) { return l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         draw(sk.src, W, H, null);
+        if (patch) draw(patch.src, patch.w || W, patch.h || H, null);
         layers.filter(function (l) { return !l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         var url = null;
         try { url = cv.toDataURL('image/png'); sketchCache[view] = { sig: sig, url: url }; } catch (e) { sketchCache[view] = null; }
@@ -1236,3 +1254,4 @@
 
   run();
 })(window.drupalSettings);
+

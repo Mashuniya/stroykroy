@@ -416,7 +416,7 @@ export default function SketchPanel(props: {
             {!isBase && (
               <label><input type="checkbox" checked={!!sketch.behind} onChange={(e) => onChange({ ...sketch, behind: e.target.checked })} /> рисовать под основой (например, капюшон сзади)</label>
             )}
-            {!isBase && options.length > 0 && (
+            {options.length > 0 && (
               <div style={{ borderTop: "1px solid #dfe8e2", paddingTop: 6, display: "grid", gap: 6 }}>
                 <label>Рисунок зависит от опции:{" "}
                   <select value={sketch.variantOption ?? ""} onChange={(e) => onChange({ ...sketch, variantOption: e.target.value || undefined })}>
@@ -424,10 +424,18 @@ export default function SketchPanel(props: {
                     {options.map((o) => <option key={o.name} value={o.name}>{o.title} ({o.name})</option>)}
                   </select>
                 </label>
+                {isBase && (
+                  <label>
+                    <input type="checkbox" checked={sketch.variantMode === "overlay"} onChange={(e) => onChange({ ...sketch, variantMode: e.target.checked ? "overlay" : undefined })} />
+                    {" "}накладывать поверх основы (горловина), а не заменять всю картинку
+                  </label>
+                )}
                 {sketch.variantOption && (
                   <>
                     <div style={{ color: "#5a6b62" }}>
-                      Загрузите рисунок для каждого значения (рисунок выше — запасной, для значений без своего). На сайте покупатель выберет значение по этим же рисункам, только маленьким.
+                      {isBase && sketch.variantMode === "overlay"
+                        ? "Загрузите слой горловины для каждого значения: PNG 600×800, прозрачный, только область горловины (закрывает старую и рисует новую)."
+                        : "Загрузите рисунок для каждого значения (рисунок выше — запасной, для значений без своего). На сайте покупатель выберет значение по этим же рисункам."}
                     </div>
                     {!optValues && (
                       <label>Значения через запятую:{" "}
@@ -438,7 +446,7 @@ export default function SketchPanel(props: {
                       const v: SketchVariant | undefined = sketch.variants?.[k];
                       return (
                         <details key={k} data-variant={k} open={false} style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "2px 6px" }}>
-                          <summary style={{ cursor: "pointer" }}>{v ? "✓ " : ""}значение {k}{v && !(v.points?.[0] && v.points?.[1]) ? " — поставьте две точки" : ""}</summary>
+                          <summary style={{ cursor: "pointer" }}>{v ? "✓ " : ""}значение {k}{v && !isBase && !(v.points?.[0] && v.points?.[1]) ? " — поставьте две точки" : ""}</summary>
                           <div style={{ display: "grid", gap: 4, marginTop: 4 }}>
                             <label style={{ display: "inline-block" }}>
                               <span style={btn}>{v ? "Заменить рисунок" : "＋ Загрузить рисунок"}</span>
@@ -447,9 +455,11 @@ export default function SketchPanel(props: {
                             {v && (
                               <>
                                 <div style={{ color: "#5a6b62" }}>{v.w}×{v.h}, {dataUrlKb(v.src)} КБ. <button style={{ fontSize: 10 }} onClick={() => { const vs = { ...(sketch.variants ?? {}) }; delete vs[k]; onChange({ ...sketch, variants: vs }); }}>убрать</button></div>
-                                <PointEditor src={v.src} w={v.w} h={v.h}
-                                  items={elementNames(elementKind ?? "").map((n, i) => ({ key: `v${k}:${i}`, label: n, pt: v.points?.[i] ?? null }))}
-                                  onSet={(key, pt) => setVariantPoint(k, Number(key.split(":")[1]), pt)} />
+                                {!isBase && (
+                                  <PointEditor src={v.src} w={v.w} h={v.h}
+                                    items={elementNames(elementKind ?? "").map((n, i) => ({ key: `v${k}:${i}`, label: n, pt: v.points?.[i] ?? null }))}
+                                    onSet={(key, pt) => setVariantPoint(k, Number(key.split(":")[1]), pt)} />
+                                )}
                               </>
                             )}
                           </div>
