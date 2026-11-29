@@ -488,6 +488,8 @@ export interface FlatSketchOptions {
   strokeWidth?: number;
   /** Опорная длина (см): все длины рисуются в одном масштабе, меняется только низ. */
   referenceLength?: number;
+  /** Длина готового вида (см): строится от той же опорной картинки, только низ короче/длиннее. */
+  targetLength?: number;
 }
 
 interface FlatMetrics {
@@ -570,32 +572,40 @@ function flatMetrics(pieces: SketchPiece[] | null | undefined, refL = 140): Flat
 /** «Надетый» вид изделия (fashion flat) — общий контур переда и спинки. */
 export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: FlatSketchOptions = {}): GarmentSketch {
   const refL0 = opts.referenceLength ?? 140;
-  const m = flatMetrics(pieces, refL0);
-  if (!m) return { front: null, back: null, used: {} };
+  const baseM = flatMetrics(pieces, refL0);
+  if (!baseM) return { front: null, back: null, used: {} };
+  // длина (низ) может быть короче/длиннее опорной; всё остальное — от опорной картинки
+  const m = { ...baseM, L: opts.targetLength ?? baseM.L };
   const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
   const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
   const maxHalf = Math.max(m.bust, m.hip, m.hem);
   // одна и та же опорная длина для всех вариантов: короткое — это длинное, обрезанное снизу
-  const refL = Math.max(refL0, m.L);
+  const refL = Math.max(refL0, baseM.L, m.L);
   const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, refL + 2));
   const ox = W / 2, oy = pad;
   const P = (x: number, y: number): string => (x * k + ox).toFixed(1) + " " + (y * k + oy).toFixed(1);
   const path = (kind: "front" | "back"): string => {
     const d = kind === "front" ? m.neckFront : m.neckBack;
+    const L = m.L;
+    const a1 = m.yTip + 0.35 * (m.yBust - m.yTip), a2 = m.yTip + 0.70 * (m.yBust - m.yTip);
+    const b1 = m.yTip + 0.25 * (m.yBust - m.yTip), b2 = m.yTip + 0.60 * (m.yBust - m.yTip);
     const armR = kind === "front"
-      ? `C ${P(m.shoulder + 0.02 * m.bust, 0.105 * m.L)} ${P(m.bust - 0.15 * m.bust, 0.16 * m.L)} ${P(m.bust, m.yBust)}`
-      : `C ${P(m.shoulder + 0.06 * m.bust, 0.085 * m.L)} ${P(m.bust - 0.08 * m.bust, 0.145 * m.L)} ${P(m.bust, m.yBust)}`;
+      ? `C ${P(m.shoulder + 0.02 * m.bust, a1)} ${P(m.bust - 0.15 * m.bust, a2)} ${P(m.bust, m.yBust)}`
+      : `C ${P(m.shoulder + 0.06 * m.bust, b1)} ${P(m.bust - 0.08 * m.bust, b2)} ${P(m.bust, m.yBust)}`;
     const armL = kind === "front"
-      ? `C ${P(-m.bust + 0.09 * m.bust, 0.16 * m.L)} ${P(-m.shoulder - 0.07 * m.bust, 0.105 * m.L)} ${P(-m.shoulder, m.yTip)}`
-      : `C ${P(-m.bust + 0.036 * m.bust, 0.145 * m.L)} ${P(-m.shoulder - 0.11 * m.bust, 0.085 * m.L)} ${P(-m.shoulder, m.yTip)}`;
-    // прямое платье: лёгкое прилегание по талии из построения, ниже бёдер — прямо, без клёша
-    const sideR = `C ${P(m.bust, m.yBust + 0.05 * m.L)} ${P(m.waist, m.yWaist - 0.06 * m.L)} ${P(m.waist, m.yWaist)}`
-      + ` C ${P(m.waist, m.yWaist + 0.08 * m.L)} ${P(m.hip - 0.5, m.yHip - 0.06 * m.L)} ${P(m.hip, m.yHip)}`
-      + ` C ${P(m.hem, m.yHip + 0.14 * m.L)} ${P(m.hem, m.yHip + 0.28 * m.L)} ${P(m.hem, m.L)}`;
-    const sideL = `C ${P(-m.hem, m.yHip + 0.28 * m.L)} ${P(-m.hem, m.yHip + 0.14 * m.L)} ${P(-m.hip, m.yHip)}`
-      + ` C ${P(-m.hip + 0.5, m.yHip - 0.06 * m.L)} ${P(-m.waist, m.yWaist + 0.08 * m.L)} ${P(-m.waist, m.yWaist)}`
-      + ` C ${P(-m.waist, m.yWaist - 0.06 * m.L)} ${P(-m.bust, m.yBust + 0.05 * m.L)} ${P(-m.bust, m.yBust)}`;
-    const hem = `C ${P(m.hem / 2, m.L + 1)} ${P(-m.hem / 2, m.L + 1)} ${P(-m.hem, m.L)}`;
+      ? `C ${P(-m.bust + 0.15 * m.bust, a2)} ${P(-m.shoulder - 0.02 * m.bust, a1)} ${P(-m.shoulder, m.yTip)}`
+      : `C ${P(-m.bust + 0.08 * m.bust, b2)} ${P(-m.shoulder - 0.06 * m.bust, b1)} ${P(-m.shoulder, m.yTip)}`;
+    // прямое платье: прилегание по талии из построения, ниже бёдер — прямо, без клёша
+    const s1 = m.yBust + 0.10 * (m.yWaist - m.yBust), s2 = m.yWaist - 0.10 * (m.yWaist - m.yBust);
+    const s3 = m.yWaist + 0.15 * (m.yHip - m.yWaist), s4 = m.yHip - 0.10 * (m.yHip - m.yWaist);
+    const h1 = m.yHip + 0.3 * (L - m.yHip), h2 = m.yHip + 0.6 * (L - m.yHip);
+    const sideR = `C ${P(m.bust, s1)} ${P(m.waist, s2)} ${P(m.waist, m.yWaist)}`
+      + ` C ${P(m.waist, s3)} ${P(m.hip - 0.5, s4)} ${P(m.hip, m.yHip)}`
+      + ` C ${P(m.hem, h1)} ${P(m.hem, h2)} ${P(m.hem, L)}`;
+    const sideL = `C ${P(-m.hem, h2)} ${P(-m.hem, h1)} ${P(-m.hip, m.yHip)}`
+      + ` C ${P(-m.hip + 0.5, s4)} ${P(-m.waist, s3)} ${P(-m.waist, m.yWaist)}`
+      + ` C ${P(-m.waist, s2)} ${P(-m.bust, s1)} ${P(-m.bust, m.yBust)}`;
+    const hem = `C ${P(m.hem / 2, L + 1)} ${P(-m.hem / 2, L + 1)} ${P(-m.hem, L)}`;
     const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
     return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
   };
@@ -605,8 +615,8 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
       list.push(`M ${P(m.bust - 1, m.yBust - 1)} C ${P(0.72 * m.bust, m.yBust - 1.5)} ${P(0.55 * m.bust, m.yBust + 0.5)} ${P(0.45 * m.bust, m.yBust + 1)}`);
       list.push(`M ${P(-m.bust + 1, m.yBust - 1)} C ${P(-0.72 * m.bust, m.yBust - 1.5)} ${P(-0.55 * m.bust, m.yBust + 0.5)} ${P(-0.45 * m.bust, m.yBust + 1)}`);
     } else {
-      list.push(`M ${P(0.62 * m.shoulder, 0.8)} L ${P(0.57 * m.shoulder, 0.07 * m.L)}`);
-      list.push(`M ${P(-0.62 * m.shoulder, 0.8)} L ${P(-0.57 * m.shoulder, 0.07 * m.L)}`);
+      list.push(`M ${P(0.62 * m.shoulder, 0.8)} L ${P(0.57 * m.shoulder, m.yTip + 5)}`);
+      list.push(`M ${P(-0.62 * m.shoulder, 0.8)} L ${P(-0.57 * m.shoulder, m.yTip + 5)}`);
     }
     const wx = 0.38 * m.bust;
     for (const sign of [1, -1]) {
