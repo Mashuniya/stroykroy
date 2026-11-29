@@ -126,3 +126,54 @@ cd /opt/stroykroy-repo/packages/pattern-engine && npx tsc -p .
 sudo systemctl restart stroykroy-engine
 cd /var/www/stroykroy && sudo -u www-data bin/drush cr
 ```
+
+## 8. Почему `symfony_mailer` 2.x пока не ставится (29.11.2026)
+
+Сайт стоит на сборке **Commerce Kickstart 5.1.0** (`centarro/commerce_kickstart`). Это метапакет: он не даёт кода,
+только фиксирует «какие модули и каких версий поставить». В нём жёстко прописано:
+
+    "drupal/symfony_mailer": "^1.2"
+
+Поэтому `composer require drupal/symfony_mailer:^2.0` падает на конфликте, и версии Kickstart, которая разрешает 2.x,
+не существует (у пакета всего две версии — 5.0.0 и 5.1.0, обе требуют ^1.2).
+
+Состояние на 29.11.2026: `symfony_mailer` **1.6.2 — последняя в ветке 1.x**, обновиться внутри 1.x некуда.
+Письма при этом работают: `default_transport: smtp`, `override: {}`, транспорт в `mailer_transport.mailer_transport.smtp`.
+Решение: **остаёмся на 1.6.2**, обновление до 2.x переносим на момент, когда Kickstart поддержит 2.x,
+либо на отдельную работу «отвязать сайт от сборки Kickstart».
+
+### Что будет, если просто убрать метапакет (НЕ делать)
+
+`composer remove centarro/commerce_kickstart` тянет за собой **все пакеты из его зависимостей**:
+coffee, facets, facets_pretty_paths, pathauto, config_split, config_rewrite, ctools, core_views_facets,
+recipe_tracker, bootstrap_styles, bootstrap_layout_builder, gin (тема), gin_toolbar и другие — они удаляются с диска,
+и сайт остаётся с «модули указаны установленными, но отсутствуют». Плюс Composer может **упасть в середине удаления**:
+
+    fatal: detected dubious ownership in repository at '/var/www/stroykroy/web/modules/contrib/...'
+
+потому что часть модулей ставилась через git другим пользователем, а composer запускается от root.
+
+### Как починить, если это уже случилось
+
+    cd /var/www/stroykroy
+    git config --global --add safe.directory '*'        # снять «dubious ownership»
+    cp ~/composer.json.before-2x composer.json          # файлы, сохранённые до работ
+    cp ~/composer.lock.before-2x composer.lock
+    COMPOSER_ALLOW_SUPERUSER=1 php8.3 /usr/bin/composer install --no-interaction
+    sudo -u www-data bin/drush cr
+    sudo -u www-data bin/drush pm:list --status=enabled --type=module --format=list | wc -l
+
+База при этом не меняется (до `updb` дело не доходит), поэтому достаточно восстановить пакеты.
+Дамп базы перед работами: `~/db-before-2x-ДАТА.sql.gz`.
+
+### Если когда-нибудь всё же понадобится 2.x
+
+Единственный безопасный путь — **локальный форк метапакета**, без удаления пакетов: положить рядом каталог
+с `composer.json` пакета `centarro/commerce_kickstart` версии 5.1.0, в котором единственное отличие —
+`"drupal/symfony_mailer": "^1.2 || ^2.0"`, подключить его как `path`-репозиторий в `composer.json` сайта,
+и только после этого обновлять `drupal/symfony_mailer` до `^2.0` (плюс `drush updb`, `drush config:export`,
+проверка писем тестовым заказом). Обязательно в режиме обслуживания:
+
+    sudo -u www-data bin/drush state:set system.maintenance_mode 1 --input-format=integer
+    ...
+    sudo -u www-data bin/drush state:set system.maintenance_mode 0 --input-format=integer
