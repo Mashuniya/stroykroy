@@ -344,7 +344,7 @@ export function roundNeckline(v: SketchPoint[], axis: number | null, depthRatio 
 }
 
 type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; dartStroke: string; strokeWidth: number };
-const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 2, darts: true, centerLine: false };
+const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 0, darts: true, centerLine: false };
 
 /** Замкнутая вытачка: линия шва от устья к вершине (или между двумя вершинами «рыбки»). */
 function closedDartLine(d: SketchPoint[]): [SketchPoint, SketchPoint] | null {
@@ -362,14 +362,26 @@ function closedDartLine(d: SketchPoint[]): [SketchPoint, SketchPoint] | null {
   return null;
 }
 
-/** SVG одной панели: контур, вытачки-швы, шов/сгиб по середине. */
-function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">> & { neckline: "as" | "round" }): string {
+/** Точки панели к отрисовке: круглая горловина (по желанию) и сглаживание контура. */
+function panelPoints(g: PanelGeometry, opts: { neckline: "as" | "round"; smooth: number }): SketchPoint[] {
   const base = opts.neckline === "round" ? roundNeckline(g.points, g.axis) : g.points;
-  const v = opts.smooth > 0 ? smoothRing(base, opts.smooth) : base;
-  const box = outlineBox(v);
-  const k = Math.min((o.width - 2 * o.padding) / Math.max(1e-6, box.x1 - box.x0), (o.height - 2 * o.padding) / Math.max(1e-6, box.y1 - box.y0));
-  const ox = (o.width - (box.x1 - box.x0) * k) / 2 - box.x0 * k;
-  const oy = (o.height - (box.y1 - box.y0) * k) / 2 - box.y0 * k;
+  return opts.smooth > 0 ? smoothRing(base, opts.smooth) : base;
+}
+
+/** Сдвигает панель так, чтобы её середина (ось) была в x=0 — общая система для переда и спинки. */
+function shiftPanel(g: PanelGeometry, points: SketchPoint[], cx: number): { g: PanelGeometry; points: SketchPoint[] } {
+  const sh = (p: SketchPoint): SketchPoint => ({ x: p.x - cx, y: p.y });
+  return {
+    g: { ...g, points: g.points.map(sh), darts: g.darts.map((d) => d.map(sh)), axis: g.axis === null ? null : g.axis - cx },
+    points: points.map(sh),
+  };
+}
+
+interface Frame { k: number; ox: number; oy: number }
+
+/** SVG одной панели в общей рамке: контур, вытачки-швы, шов/сгиб по середине. */
+function panelSvg(g: PanelGeometry, v: SketchPoint[], o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine">> & { neckline: "as" | "round"; smooth: number }, f: Frame): string {
+  const { k, ox, oy } = f;
   const T = (p: SketchPoint): string => (p.x * k + ox).toFixed(1) + " " + (p.y * k + oy).toFixed(1);
   const d = v.map((p, i) => (i ? "L" : "M") + T(p)).join(" ") + " Z";
   let inner = "";
@@ -429,14 +441,33 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
     (pieces ?? []).filter((p) => RE[which].test(p.name) && !SKIP.test(p.name)).length;
   const neckOf = (which: "front" | "back"): "as" | "round" =>
     typeof opts.neckline === "string" ? opts.neckline : (opts.neckline?.[which] ?? "as");
-  const one = (which: "front" | "back"): string | null => {
+
+  // 1. Геометрия обеих панелей и общая система координат:
+  //    ось середины каждой панели — в x=0, верх (линия плеча) — общий.
+  const built: { which: "front" | "back"; name: string; g: PanelGeometry; v: SketchPoint[] }[] = [];
+  for (const which of ["front", "back"] as const) {
     const pc = pickPanelPiece(pieces, which);
-    if (!pc) return null;
-    // две детали переда/спинки — по середине шов; одна деталь — сгиб (линию не рисуем)
-    const g = preparePanel(pc, opts.mirror?.[which], panelCount(which) >= 2);
-    if (g.points.length < 3) return null;
-    used[which] = pc.name;
-    return panelSvg(g, o, { ...inner, neckline: neckOf(which) });
-  };
-  return { front: one("front"), back: one("back"), used };
+    if (!pc) continue;
+    const g0 = preparePanel(pc, opts.mirror?.[which], panelCount(which) >= 2);
+    if (g0.points.length < 3) continue;
+    const v0 = panelPoints(g0, { neckline: neckOf(which), smooth: inner.smooth });
+    const box0 = outlineBox(v0);
+    const cx = g0.axis ?? (box0.x0 + box0.x1) / 2;
+    const { g, points } = shiftPanel(g0, v0, cx);
+    built.push({ which, name: pc.name, g, v: points });
+  }
+  if (!built.length) return { front: null, back: null, used };
+  const all = built.flatMap((x) => x.v);
+  const box = outlineBox(all);
+  const k = Math.min(
+    (o.width - 2 * o.padding) / Math.max(1e-6, box.x1 - box.x0),
+    (o.height - 2 * o.padding) / Math.max(1e-6, box.y1 - box.y0),
+  );
+  const frame: Frame = { k, ox: o.width / 2, oy: o.padding - box.y0 * k };
+  const out: Record<"front" | "back", string | null> = { front: null, back: null };
+  for (const it of built) {
+    out[it.which] = panelSvg(it.g, it.v, o, { ...inner, neckline: neckOf(it.which) }, frame);
+    used[it.which] = it.name;
+  }
+  return { front: out.front, back: out.back, used };
 }
