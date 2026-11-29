@@ -1,21 +1,24 @@
 /**
- * Силуэт изделия для каталога: фронтальный вид переда и спинки, собранный из контуров деталей.
+ * Рисунок изделия для каталога: технический эскиз (fashion flat) переда и спинки.
  *
- * Зачем: на витрине нужен узнаваемый рисунок изделия, а не чертёж разложенных деталей.
- * Контур детали переда (полочки) — это и есть вид изделия спереди: горловина, проймы,
- * боковые швы и низ уже учтены построением, поэтому при смене опции (горловина, длина)
- * силуэт меняется сам. Детали, выкроенные «половиной» (со сгибом), достраиваются
- * зеркально; вытачки-«жучки» на контуре (узкие возвраты) убираются, чтобы не было щелей.
+ * Берём детали построения текущего варианта: контур переда/спинки — это вид изделия
+ * (горловина, проймы, боковые швы, низ). Дополняем его тем, что делает рисунок изделием,
+ * а не чертежом лекала:
+ *  - вытачки рисуем линиями (они формообразующие и есть в готовом изделии, а не «щели»);
+ *  - линия середины переда/спинки (штриховая) — чтобы читался вид спереди/сзади;
+ *  - половину детали (сгиб) достраиваем зеркально;
+ *  - контур слегка сглаживаем.
  *
- * Стиль: одна картинка 600×800 на светлом фоне, контур тёмный 2 px, без заливки-фото.
- * Рукава и воротники рисуются отдельно и накладываются по контрольным точкам —
- * как и было задумано (см. docs/sketch-auto.md, путь Б).
+ * Стиль: 600×800, белая заливка, тёмный контур 1.8 px, вытачки 1.2 px.
+ * Рукава и воротники по-прежнему накладываются отдельно по контрольным точкам.
  */
 
 export interface SketchPoint { x: number; y: number }
 export interface SketchPiece {
   name: string;
   outline: { points: SketchPoint[] };
+  /** Внутренние линии детали: вытачки, линии швов, надсечки. */
+  inner?: { points: SketchPoint[] }[];
   /** Площадь детали, см² (у Piece есть; если нет — считается по контуру). */
   area?: number;
 }
@@ -31,12 +34,18 @@ export interface GarmentSketchOptions {
   height?: number;
   /** Поля внутри картинки, px. */
   padding?: number;
-  /** Заливка изделия (светлая, чтобы силуэт читался на белом). */
+  /** Заливка изделия (по умолчанию белая — это рисунок линиями). */
   fill?: string;
   /** Цвет контура. */
   stroke?: string;
   /** Толщина контура, px. */
   strokeWidth?: number;
+  /** Рисовать вытачки. */
+  darts?: boolean;
+  /** Рисовать линию середины (штриховую). */
+  centerLine?: boolean;
+  /** Сглаживать контур (0 — не сглаживать). */
+  smooth?: number;
   /** Принудительно развернуть половину: true — развернуть, false — не разворачивать. */
   mirror?: { front?: boolean; back?: boolean };
 }
@@ -58,27 +67,38 @@ function openRing(pts: SketchPoint[]): SketchPoint[] {
 }
 
 /**
- * Убирает узкие «возвраты» контура — вытачки, нарисованные как щель: точка уходит
- * внутрь и сразу возвращается. Для силуэта такие места должны быть гладким краем.
+ * Убирает узкие «возвраты» контура (вытачка нарисована как щель: точка уходит
+ * внутрь и сразу возвращается) и запоминает её как вытачку — две линии от вершины
+ * к краю. Так вытачка остаётся на рисунке, но не рвёт силуэт.
  */
-export function dropContourSpikes(pts: SketchPoint[]): SketchPoint[] {
-  let v = pts.slice();
+function dropSpikesCollect(v: SketchPoint[], minDepth = 3): { points: SketchPoint[]; darts: SketchPoint[][] } {
+  let pts = v.slice();
+  const darts: SketchPoint[][] = [];
   for (let pass = 0; pass < 8; pass++) {
-    const n = v.length;
-    if (n < 3) return v;
+    const n = pts.length;
+    if (n < 3) break;
     const out: SketchPoint[] = [];
     let removed = 0;
     for (let i = 0; i < n; i++) {
-      const a = v[(i - 1 + n) % n], b = v[i], c = v[(i + 1) % n];
+      const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
       const gap = dist(a, c), dep = Math.min(dist(b, a), dist(b, c));
-      // соседние точки почти совпадают, а сама точка далеко — это щель
-      if (dep > 0.8 && gap < dep * 0.5 && gap < 8) { removed++; continue; }
+      // соседние точки почти совпадают, а сама точка далеко — это щель-вытачка
+      if (dep > 0.8 && gap < dep * 0.5 && gap < 8) {
+        removed++;
+        if (dep >= minDepth) darts.push([a, b, c]);
+        continue;
+      }
       out.push(b);
     }
-    v = out;
+    pts = out;
     if (!removed) break;
   }
-  return v;
+  return { points: pts, darts };
+}
+
+/** Совместимость: только контур, без вытачек. */
+export function dropContourSpikes(pts: SketchPoint[]): SketchPoint[] {
+  return dropSpikesCollect(pts).points;
 }
 
 /** Замкнутый контур почти симметричен относительно вертикали через середину габарита. */
@@ -116,36 +136,16 @@ function boundaryRuns(v: SketchPoint[], x0: number, tol: number): number[][] {
   return runs;
 }
 
-/** Достраивает половину до целого, отражая её относительно сгиба (участка run). */
-function mirrorFromRun(v: SketchPoint[], run: number[]): SketchPoint[] {
-  const n = v.length;
-  const A = v[run[0]], B = v[run[run.length - 1]];
-  const path: SketchPoint[] = [];
-  let i = run[run.length - 1];
-  do { path.push(v[i]); i = (i + 1) % n; } while (i !== run[0]);
-  path.push(A);
-  const P = path.reverse(); // A → B по внешнему краю (без сгиба)
-  const Pm = P.map((p) => reflect(p, A, B)).reverse().slice(1);
-  return P.concat(Pm);
+interface PanelGeometry {
+  points: SketchPoint[];
+  darts: SketchPoint[][];
+  /** Ось середины (x) или null, если деталь несимметричная. */
+  axis: number | null;
+  mirrored: boolean;
 }
 
-/**
- * Полный контур панели: у целой детали уже есть, у выкроенной половиной — достраивается.
- * Сгиб выбирается как самый длинный непрерывный участок у левой/правой границы
- * (у половины он идёт от горловины до низа, у целой такой участок — боковой шов).
- */
-export function fullPanelOutline(pts: SketchPoint[], mirror?: boolean): SketchPoint[] {
-  const v = dropContourSpikes(openRing(pts));
-  if (v.length < 3) return v;
-  if (mirror === false) return v;
-  if (mirror !== true) {
-    if (isSymmetric(v)) return v;
-    const xs = v.map((p) => p.x), ys = v.map((p) => p.y);
-    const w = Math.max(...xs) - Math.min(...xs);
-    const h = Math.max(...ys) - Math.min(...ys);
-    // целая широкая панель (пальто с запахом и т. п.) — не разворачиваем
-    if (w > 0.55 * h) return v;
-  }
+/** Находит сгиб половины (самый длинный край у границы) и возвращает ось. */
+function foldRun(v: SketchPoint[]): { run: number[]; A: SketchPoint; B: SketchPoint } | null {
   const xs = v.map((p) => p.x), ys = v.map((p) => p.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs);
   const h = Math.max(...ys) - Math.min(...ys);
@@ -159,8 +159,75 @@ export function fullPanelOutline(pts: SketchPoint[], mirror?: boolean): SketchPo
       if (!best || span > best.span) best = { run, span };
     }
   }
-  if (!best || best.span < h * 0.45) return v; // нет длинного края — считаем целой
-  return mirrorFromRun(v, best.run);
+  if (!best || best.span < h * 0.45) return null;
+  return { run: best.run, A: v[best.run[0]], B: v[best.run[best.run.length - 1]] };
+}
+
+/** Достраивает половину до целого, отражая её относительно сгиба. */
+function mirrorFromRun(v: SketchPoint[], run: number[], darts: SketchPoint[][]): { points: SketchPoint[]; darts: SketchPoint[][] } {
+  const n = v.length;
+  const A = v[run[0]], B = v[run[run.length - 1]];
+  const path: SketchPoint[] = [];
+  let i = run[run.length - 1];
+  do { path.push(v[i]); i = (i + 1) % n; } while (i !== run[0]);
+  path.push(A);
+  const P = path.reverse(); // A → B по внешнему краю (без сгиба)
+  const Pm = P.map((p) => reflect(p, A, B)).reverse().slice(1);
+  const mirroredDarts = darts.map((d) => d.map((p) => reflect(p, A, B)));
+  return { points: P.concat(Pm), darts: darts.concat(mirroredDarts) };
+}
+
+/** Вытачки, нарисованные внутри детали (замкнутая «рыбка» / узкая вертикальная линия). */
+function innerDarts(piece: SketchPiece, panelWidth: number): SketchPoint[][] {
+  const out: SketchPoint[][] = [];
+  const box = outlineBox(piece.outline.points);
+  for (const line of piece.inner ?? []) {
+    const pts = line.points;
+    if (pts.length < 2) continue;
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+    const closed = pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 0.2;
+    // вытачка: узкая, вытянутая по вертикали, целиком внутри контура, не линия талии/бёдер
+    if (h < 4 || w > panelWidth * 0.35 || h < w * 1.3) continue;
+    if (Math.min(...xs) < box.x0 + 0.5 || Math.max(...xs) > box.x1 - 0.5) continue;
+    if (Math.min(...ys) < box.y0 + 0.5 || Math.max(...ys) > box.y1 - 0.5) continue;
+    out.push(closed ? pts.slice(0, -1) : pts);
+  }
+  return out;
+}
+
+function outlineBox(pts: SketchPoint[]): { x0: number; y0: number; x1: number; y1: number } {
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Готовит контур панели: убирает щели-вытачки, достраивает половину, собирает вытачки и ось. */
+export function preparePanel(piece: SketchPiece, mirror?: boolean): PanelGeometry {
+  const raw = openRing(piece.outline.points);
+  const box = outlineBox(raw);
+  const width = Math.max(...raw.map((p) => p.x)) - Math.min(...raw.map((p) => p.x));
+  const height = Math.max(...raw.map((p) => p.y)) - Math.min(...raw.map((p) => p.y));
+  const { points: clean, darts: spikeDarts } = dropSpikesCollect(raw);
+  const darts = spikeDarts.concat(innerDarts(piece, width));
+
+  let points = clean, allDarts = darts, axis: number | null = null, mirrored = false;
+  if (mirror === false) return { points, darts: allDarts, axis: null, mirrored };
+  const symmetric = isSymmetric(clean);
+  if (mirror === true || (!symmetric && width <= 0.55 * height)) {
+    const fold = foldRun(clean);
+    if (fold) {
+      const r = mirrorFromRun(clean, fold.run, allDarts);
+      points = r.points; allDarts = r.darts; mirrored = true;
+      axis = (fold.A.x + fold.B.x) / 2;
+    }
+  }
+  if (!mirrored && symmetric) axis = (box.x0 + box.x1) / 2;
+  return { points, darts: allDarts, axis, mirrored };
+}
+
+/** Совместимость: только полный контур. */
+export function fullPanelOutline(pts: SketchPoint[], mirror?: boolean): SketchPoint[] {
+  return preparePanel({ name: "", outline: { points: pts }, area: 0 }, mirror).points;
 }
 
 function areaOf(v: SketchPoint[]): number {
@@ -174,20 +241,67 @@ export function pickPanelPiece(pieces: SketchPiece[] | null | undefined, which: 
   return list.sort((a, b) => (b.area ?? areaOf(b.outline.points)) - (a.area ?? areaOf(a.outline.points)))[0];
 }
 
-/** SVG одной панели 600×800 (или своих размеров): контур изделия, светлая заливка, тёмная линия. */
-function panelSvg(v: SketchPoint[], o: Required<Omit<GarmentSketchOptions, "mirror">>): string {
-  const xs = v.map((p) => p.x), ys = v.map((p) => p.y);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
-  const k = Math.min((o.width - 2 * o.padding) / Math.max(1e-6, x1 - x0), (o.height - 2 * o.padding) / Math.max(1e-6, y1 - y0));
-  const ox = (o.width - (x1 - x0) * k) / 2 - x0 * k, oy = (o.height - (y1 - y0) * k) / 2 - y0 * k;
-  const d = v.map((p, i) => (i ? "L" : "M") + (p.x * k + ox).toFixed(1) + " " + (p.y * k + oy).toFixed(1)).join(" ") + " Z";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">`
-    + `<path d="${d}" fill="${o.fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth}" stroke-linejoin="round"/>`
-    + `</svg>`;
+/** Сглаживание замкнутого контура (Чайкин): убирает угловатость плеч и низа. */
+function smoothRing(v: SketchPoint[], rounds: number): SketchPoint[] {
+  let pts = v;
+  for (let r = 0; r < rounds; r++) {
+    const out: SketchPoint[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      out.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    pts = out;
+  }
+  return pts;
 }
 
-const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#f4f7f5", stroke: "#333333", strokeWidth: 2 };
+/** Пересечения вертикали x=axis с контуром — для линии середины. */
+function axisSpan(v: SketchPoint[], axis: number): [number, number] | null {
+  const ys: number[] = [];
+  for (let i = 0; i < v.length; i++) {
+    const a = v[i], b = v[(i + 1) % v.length];
+    if ((a.x - axis) * (b.x - axis) > 0) continue;
+    if (Math.abs(a.x - b.x) < 1e-9) { ys.push(a.y, b.y); continue; }
+    const t = (axis - a.x) / (b.x - a.x);
+    if (t >= -1e-6 && t <= 1 + 1e-6) ys.push(a.y + t * (b.y - a.y));
+  }
+  if (!ys.length) return null;
+  return [Math.min(...ys), Math.max(...ys)];
+}
+
 type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; strokeWidth: number };
+const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", strokeWidth: 1.8, smooth: 1, darts: true, centerLine: false };
+
+/** SVG одной панели: контур, вытачки, линия середины. */
+function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">>): string {
+  const v = opts.smooth > 0 ? smoothRing(g.points, opts.smooth) : g.points;
+  const box = outlineBox(v);
+  const k = Math.min((o.width - 2 * o.padding) / Math.max(1e-6, box.x1 - box.x0), (o.height - 2 * o.padding) / Math.max(1e-6, box.y1 - box.y0));
+  const ox = (o.width - (box.x1 - box.x0) * k) / 2 - box.x0 * k;
+  const oy = (o.height - (box.y1 - box.y0) * k) / 2 - box.y0 * k;
+  const T = (p: SketchPoint): string => (p.x * k + ox).toFixed(1) + " " + (p.y * k + oy).toFixed(1);
+  const d = v.map((p, i) => (i ? "L" : "M") + T(p)).join(" ") + " Z";
+  let inner = "";
+  if (opts.centerLine && g.axis !== null) {
+    const span = axisSpan(v, g.axis);
+    if (span) {
+      const [y0, y1] = span;
+      inner += `<line x1="${(g.axis * k + ox).toFixed(1)}" y1="${(y0 * k + oy).toFixed(1)}" x2="${(g.axis * k + ox).toFixed(1)}" y2="${(y1 * k + oy).toFixed(1)}" stroke="#9aa8a0" stroke-width="1" stroke-dasharray="5 4"/>`;
+    }
+  }
+  if (opts.darts) {
+    for (const dart of g.darts) {
+      if (dart.length < 2) continue;
+      const dd = dart.map((p, i) => (i ? "L" : "M") + T(p)).join(" ");
+      inner += `<path d="${dd}${dart.length > 3 ? " Z" : ""}" fill="none" stroke="${o.stroke}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">`
+    + `<path d="${d}" fill="${o.fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth}" stroke-linejoin="round"/>`
+    + inner
+    + `</svg>`;
+}
 
 /**
  * Рисунок изделия спереди и сзади из деталей текущего варианта.
@@ -202,14 +316,19 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
     stroke: opts.stroke ?? DEFAULTS.stroke,
     strokeWidth: opts.strokeWidth ?? DEFAULTS.strokeWidth,
   };
+  const inner = {
+    darts: opts.darts ?? DEFAULTS.darts,
+    centerLine: opts.centerLine ?? DEFAULTS.centerLine,
+    smooth: Math.max(0, Math.round(opts.smooth ?? DEFAULTS.smooth)),
+  };
   const used: GarmentSketch["used"] = {};
   const one = (which: "front" | "back"): string | null => {
     const pc = pickPanelPiece(pieces, which);
     if (!pc) return null;
-    const v = fullPanelOutline(pc.outline.points, opts.mirror?.[which]);
-    if (v.length < 3) return null;
+    const g = preparePanel(pc, opts.mirror?.[which]);
+    if (g.points.length < 3) return null;
     used[which] = pc.name;
-    return panelSvg(v, o);
+    return panelSvg(g, o, inner);
   };
   return { front: one("front"), back: one("back"), used };
 }

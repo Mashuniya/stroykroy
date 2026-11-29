@@ -52,9 +52,31 @@ ok(pickPanelPiece(pieces, "back")?.name === "Спинка", "спинка выб
 const sk = garmentSketchSvg(pieces);
 ok(!!sk.front && sk.front.includes('width="600"') && sk.front.includes('height="800"'), "SVG переда 600×800");
 ok(!!sk.back, "SVG спинки есть");
-ok(sk.front!.includes("<path ") && sk.front!.includes("stroke-width=\"2\""), "контур с линией 2 px");
+ok(sk.front!.includes("<path ") && sk.front!.includes('stroke-width="1.8"'), "контур с линией 1.8 px");
 ok(sk.used.front === "Перед" && sk.used.back === "Спинка", "в рисунок пошли перед и спинка");
 ok(garmentSketchSvg([pieces[0]]).front === null, "без детали переда рисунка нет");
+
+// --- вытачки: на контуре (щель) и внутри детали рисуются линиями, а не теряются
+const dartPiece: SketchPiece = {
+  name: "Перед",
+  area: 1000,
+  outline: { points: [
+    { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 }, { x: 11, y: 0 },
+    { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 0, y: 30 },
+  ] },
+  inner: [{ points: [{ x: 8, y: 12 }, { x: 7.5, y: 18 }, { x: 8, y: 24 }, { x: 8.5, y: 18 }, { x: 8, y: 12 }] }],
+};
+const dartSvg = garmentSketchSvg([dartPiece]).front!;
+ok(dartSvg.includes('stroke-width="1.2"'), "вытачки нарисованы тонкой линией");
+ok((dartSvg.match(/stroke-width="1.2"/g) ?? []).length >= 2, "и вытачка контура, и внутренняя вытачка");
+
+// --- линия середины у симметричной детали (по запросу; по умолчанию не рисуется)
+const withAxis = garmentSketchSvg([pieces[2]], { centerLine: true }).front!;
+ok(withAxis.includes("stroke-dasharray"), "линия середины переда — штриховая");
+const asym = garmentSketchSvg([{ name: "Перед", outline: { points: [
+  { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 22, y: 5 }, { x: 20, y: 10 }, { x: 0, y: 10 }, { x: 2, y: 5 },
+] }, area: 10 }]).front!;
+ok(!asym.includes("stroke-dasharray"), "у несимметричной детали линии середины нет");
 
 if (failed) throw new Error("рисунок изделия: есть ошибки");
 console.log("все проверки рисунка пройдены");
