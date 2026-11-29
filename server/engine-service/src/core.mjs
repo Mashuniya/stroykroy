@@ -630,9 +630,21 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   if (!lists.length) return { error: "no pieces" };
   const all = lists.flat();
   const x0 = Math.min(...all.map((p) => p.x)), x1 = Math.max(...all.map((p) => p.x));
-  const y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
-  const d = Math.max(10, (y1 - y0) * (part === "bottom" ? 0.3 : 0.42));
-  const win = part === "bottom" ? { x0, x1, y0: y1 - d, y1 } : { x0, x1, y0, y1: y0 + d };
+  // Окно — объединение «своих» окон каждого варианта: у короткого низа подол выше общего,
+  // и при общем окне он бы не попал в кадр.
+  let wy0 = Infinity, wy1 = -Infinity;
+  for (const it of items) {
+    const pts = [];
+    if (piece !== "back" && it.front) pts.push(...it.front);
+    if (piece !== "front" && it.back) pts.push(...it.back);
+    if (!pts.length) continue;
+    const a = Math.min(...pts.map((p) => p.y)), b = Math.max(...pts.map((p) => p.y));
+    const hh = Math.max(10, (b - a) * (part === "bottom" ? 0.3 : 0.42));
+    if (part === "bottom") { wy0 = Math.min(wy0, b - hh); wy1 = Math.max(wy1, b); }
+    else { wy0 = Math.min(wy0, a); wy1 = Math.max(wy1, a + hh); }
+  }
+  if (!Number.isFinite(wy0)) return { error: "no pieces" };
+  const win = { x0, x1, y0: wy0, y1: wy1 };
   const two = piece === "hem";
   const S = Math.max(48, Math.min(120, Math.round(size)));
   const W = two ? S * 2 : S;
