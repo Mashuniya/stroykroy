@@ -84,6 +84,13 @@
     return [o.name, o.title, o.usable === false ? 0 : 1, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || ''];
   }
 
+  // У боди в «Форме низа» остались варианты от платья (низ перед короче, стандартный, волна…).
+  // Показываем только «низ трусов» — у боди свои номера. Если таких значений нет, показываем все.
+  function visibleValues(vals) {
+    var trus = (vals || []).filter(function (v) { return /низ трусов/i.test(String(v.label || '')); });
+    return trus.length >= 2 ? trus : (vals || []);
+  }
+
   // Опции формы (горловины, низ трусов): покупатель выбирает значение по картинкам,
   // как в мастерской — текстом эти формы не описать.
   var VARIANT_OPTIONS = {
@@ -1076,7 +1083,9 @@
       row.appendChild(pics);
     } else if (o.values) {
       var s = h('select', { class: 'sk-opt__select', id: 'sk-opt-' + o.name });
-      o.values.forEach(function (v) { s.appendChild(h('option', { value: String(v.value), text: valueLabel(v) })); });
+      var vals = visibleValues(o.values);
+      if (!vals.some(function (v) { return String(v.value) === String(o.value); })) vals = o.values;
+      vals.forEach(function (v) { s.appendChild(h('option', { value: String(v.value), text: valueLabel(v) })); });
       s.value = String(o.value);
       labelEl.htmlFor = s.id;
       s.addEventListener('change', function () {
@@ -1138,7 +1147,7 @@
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || !j.ok) { msg.textContent = 'Не удалось построить картинки. Попробуйте позже.'; return; }
       msg.style.display = 'none';
-      var all = j.items || [];
+      var all = visibleValues((j.items || []).map(function (it) { return { value: it.value, label: it.label, it: it }; })).map(function (x) { return x.it; });
       var items = all.filter(function (it) { return it.ok !== false; });
       var skipped = all.length - items.length;
       if (skipped) box.insertBefore(h('div', { class: 'sk-vars__note', text: 'Ещё ' + skipped + ' вариант(ов) не строятся и здесь не показаны. В списке они остаются.' }), grid);

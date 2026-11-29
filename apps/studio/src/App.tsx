@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1107,7 +1107,13 @@ export default function App() {
     // Показываем только опции, которые сейчас реально влияют на выкройку: не выполняющиеся ветки (рукав не выбран, молнии нет…) не учитываются.
     // Опция с одним значением — не выбор (например, «Волан: без волана», когда в этом комплекте воланов нет): не показываем,
     // она появится, когда у неё будет из чего выбирать.
-    const live = (r: { inputs: typeof chain.own.inputs; relevant?: string[] | null }) => { const rel = r.relevant ? new Set(r.relevant) : null; return r.inputs.filter((i) => i.option && (!rel || rel.has(i.name)) && !(i.values && i.values.length < 2)); };
+    // У боди в «Форме низа» есть варианты от платья — оставляем только «низ трусов», у боди свои номера.
+    const trusOnly = <T extends { values?: (number | [number, string])[] | null }>(i: T): T => {
+      const vals = (i.values ?? []) as (number | [number, string])[];
+      const trus = vals.filter((v) => Array.isArray(v) && /низ трусов/i.test(String(v[1] ?? "")));
+      return trus.length >= 2 ? { ...i, values: trus } : i;
+    };
+    const live = (r: { inputs: typeof chain.own.inputs; relevant?: string[] | null }) => { const rel = r.relevant ? new Set(r.relevant) : null; return r.inputs.filter((i) => i.option && (!rel || rel.has(i.name)) && !(i.values && i.values.length < 2)).map(trusOnly); };
     const hasSleeve = chain.elements.some((e) => e.c.kind === "sleeve" || /рукав/i.test(e.role));
     // опции про рукав (длина рукава и т. п.) нужны, только когда рукав выбран; у самого элемента-рукава они остаются
     const g: { id: string; title: string | null; inputs: typeof chain.own.inputs }[] = [{ id: currentId, title: null, inputs: live(chain.own).filter((i) => hasSleeve || curKind !== "base" || !/рукав/i.test(i.title ?? "")) }];
@@ -3295,6 +3301,8 @@ export default function App() {
     </div>
   );
 }
+
+
 
 
 
