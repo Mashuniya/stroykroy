@@ -122,10 +122,37 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
   const elements: ElementRun[] = [];
   // Опции общие: если «Низ рукава» объявил рукав, манжета получает то же значение (по умолчанию рукав — «подгиб», и манжеты нет, пока не выбрана)
   const declared: Record<string, number> = {};
-  for (const i of own.inputs) if (i.option) declared[i.name] = i.value;
+  const declaredMeta = new Map<string, { title?: string; values?: unknown }>();
+  for (const i of own.inputs) if (i.option) {
+    declared[i.name] = i.value;
+    declaredMeta.set(i.name, { title: i.title, values: i.values });
+  }
   const runElement = (c: SavedConstruction, role: string) => {
-    const result = leko.runLekoScript(c.script, M, P, { ...measurementInputs(M, S), ...(vals[c.id] ?? {}), ...declared }, exports, S);
-    for (const i of result.inputs) if (i.option && !(i.name in declared)) declared[i.name] = i.value;
+    const own = { ...measurementInputs(M, S), ...(vals[c.id] ?? {}) };
+    let result = leko.runLekoScript(c.script, M, P, own, exports, S);
+    // Общие опции передаём элементу, но только если это тот же параметр: у основы и элемента
+    // бывают одноимённые опции с разными значениями (opt_5 — вырез горловины у основы и у воротника)
+    // и служебные входы (opt_6 — вырез спинки у основы и тип воротника у воротника). Иначе
+    // воротник получал чужое значение и не строил ни одной детали.
+    const meta = new Map<string, { option: boolean; title?: string; values?: unknown }>();
+    for (const i of result.inputs) meta.set(i.name, { option: !!i.option, title: i.title, values: i.values });
+    const shared: Record<string, number> = {};
+    for (const [k, v] of Object.entries(declared)) {
+      const e = meta.get(k);
+      if (!e) { shared[k] = v; continue; } // у элемента нет такого входа — общая опция
+      if (!e.option) continue; // собственный служебный вход элемента — не перекрываем
+      const b = declaredMeta.get(k);
+      const sameValues = JSON.stringify(b?.values ?? null) === JSON.stringify(e.values ?? null);
+      const sameTitle = !b?.title || !e.title || b.title === e.title;
+      if (sameValues && sameTitle) shared[k] = v; // та же опция с тем же набором значений
+    }
+    if (Object.keys(declared).length) {
+      result = leko.runLekoScript(c.script, M, P, { ...own, ...shared }, exports, S);
+    }
+    for (const i of result.inputs) if (i.option && !(i.name in declared)) {
+      declared[i.name] = i.value;
+      declaredMeta.set(i.name, { title: i.title, values: i.values });
+    }
     exports = { ...exports, ...result.exports };
     elements.push({ role, c, result });
   };
