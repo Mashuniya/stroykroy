@@ -38,6 +38,8 @@ export interface GarmentSketchOptions {
   fill?: string;
   /** Цвет контура. */
   stroke?: string;
+  /** Цвет вытачек (для залитого силуэта — белый). */
+  dartStroke?: string;
   /** Толщина контура, px. */
   strokeWidth?: number;
   /** Рисовать вытачки. */
@@ -270,8 +272,8 @@ function axisSpan(v: SketchPoint[], axis: number): [number, number] | null {
   return [Math.min(...ys), Math.max(...ys)];
 }
 
-type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; strokeWidth: number };
-const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", strokeWidth: 1.8, smooth: 1, darts: true, centerLine: false };
+type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; dartStroke: string; strokeWidth: number };
+const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 1, darts: true, centerLine: false };
 
 /** SVG одной панели: контур, вытачки, линия середины. */
 function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">>): string {
@@ -294,7 +296,7 @@ function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSk
     for (const dart of g.darts) {
       if (dart.length < 2) continue;
       const dd = dart.map((p, i) => (i ? "L" : "M") + T(p)).join(" ");
-      inner += `<path d="${dd}${dart.length > 3 ? " Z" : ""}" fill="none" stroke="${o.stroke}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      inner += `<path d="${dd}${dart.length > 3 ? " Z" : ""}" fill="none" stroke="${o.dartStroke}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">`
@@ -314,6 +316,7 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
     padding: opts.padding ?? DEFAULTS.padding,
     fill: opts.fill ?? DEFAULTS.fill,
     stroke: opts.stroke ?? DEFAULTS.stroke,
+    dartStroke: opts.dartStroke ?? DEFAULTS.dartStroke,
     strokeWidth: opts.strokeWidth ?? DEFAULTS.strokeWidth,
   };
   const inner = {
