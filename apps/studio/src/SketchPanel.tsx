@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -272,6 +272,23 @@ export default function SketchPanel(props: {
       onChange({ ...sketch, variants: { ...(sketch.variants ?? {}), [key]: { ...r, points: prev?.points } } });
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
   }
+  /** Загрузка основы: перед/спина независимо от текущей вкладки. */
+  async function uploadBase(which: "front" | "back", files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    try {
+      const r = await sketchToDataUrl(f);
+      if (which === "front") {
+        const base = full ?? (r as Sketch);
+        onChangeFull({ ...base, ...r, back: full?.back, anchors: full?.anchors, points: full?.points });
+      } else {
+        if (!full) { notify("Сначала загрузите рисунок переда"); return; }
+        const back = full.back ?? (r as Sketch);
+        onChangeFull({ ...full, back: { ...back, ...r, anchors: full.back?.anchors, points: full.back?.points } });
+      }
+      setView(which);
+    } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
+  }
   const setVariantPoint = (key: string, idx: number, pt: SketchPt) => {
     if (!sketch) return;
     const v = sketch.variants?.[key];
@@ -327,43 +344,61 @@ export default function SketchPanel(props: {
             ? "PNG с прозрачным фоном. Для каждого вида элементов поставьте точки, куда элемент «приклеится». Рукав: две точки на ПРАВОЙ пройме (верх и низ) — левая получится зеркально, относительно вертикали через середину рисунка."
             : "PNG с прозрачным фоном. Поставьте две точки, которые совпадут с точками на рисунке основы (в том же порядке). Рукав загружайте ПРАВЫЙ (уходит вправо-вниз), левый получится зеркально."}
         </div>
-        {isBase && buildPieces && (
-          <div data-panel="sketch-geom" style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "5px 7px", background: "#fff", display: "grid", gap: 5 }}>
-            <div style={{ fontWeight: "bold" }}>Основа «вид изделия» (fashion flat)</div>
+        {isBase && (
+          <div data-panel="sketch-upload" style={{ border: "1px solid #2f6f4f", borderRadius: 4, padding: "6px 8px", background: "#f1f8f4", display: "grid", gap: 6 }}>
+            <div style={{ fontWeight: "bold" }}>Загрузите свои рисунки основы</div>
             <div style={{ color: "#5a6b62" }}>
-              Общий контур переда и спинки: боковые швы, низ и линия плеча совпадают, проймы узкие и разные
-              для переда/спинки, горловины разные, вытачки на месте. Шов по середине — только если деталей две.
-              Рукава и воротники накладываются отдельно по точкам привязки, как и раньше.
+              Перед и спина отдельными PNG с прозрачным фоном, в одном масштабе. Точки привязки для рукавов/воротников — ниже, на этом же экране.
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button data-sketch-base="build" disabled={geomBusy} onClick={() => void buildBase()} style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#e3f3ee" }}>
-                {geomBusy ? "Собираю…" : "◨ Собрать основу (вид изделия)"}
-              </button>
-              <span style={{ color: "#5a6b62" }}>или загрузите свой рисунок кнопкой ниже</span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <label style={{ display: "inline-block" }}>
+                <span style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#fff" }}>＋ Перед (PNG)</span>
+                <input data-sketch-base="upload-front" type="file" accept="image/png" style={{ display: "none" }} onChange={(e) => { void uploadBase("front", e.target.files); e.target.value = ""; }} />
+              </label>
+              <label style={{ display: "inline-block" }}>
+                <span style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#fff" }}>＋ Спина (PNG)</span>
+                <input data-sketch-base="upload-back" type="file" accept="image/png" style={{ display: "none" }} onChange={(e) => { void uploadBase("back", e.target.files); e.target.value = ""; }} />
+              </label>
+              <span style={{ color: "#5a6b62" }}>замена картинки сохранит уже поставленные точки</span>
             </div>
-            <details style={{ borderTop: "1px solid #dfe8e2", paddingTop: 4 }}>
-              <summary style={{ cursor: "pointer", color: "#5a6b62", fontSize: 11.5 }}>Черновик из лекала (не основа)</summary>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
-                <button data-sketch-auto="build" disabled={geomBusy} onClick={() => void buildFromGeometry()} style={btn}>
-                  {geomBusy ? "Собираю…" : "⟳ Собрать черновик из чертежа"}
-                </button>
-                <label style={{ color: "#5a6b62" }}>деталь:{" "}
-                  <select data-sketch-auto="half" value={halfMode} onChange={(e) => setHalfMode(e.target.value as "auto" | "yes" | "no")}>
-                    <option value="auto">определить сама</option>
-                    <option value="yes">половина (развернуть)</option>
-                    <option value="no">целая</option>
-                  </select>
-                </label>
-                <label style={{ color: "#5a6b62" }}>горловина:{" "}
-                  <select data-sketch-auto="neck" value={neckMode} onChange={(e) => setNeckMode(e.target.value as "as" | "round")}>
-                    <option value="round">круглая</option>
-                    <option value="as">как в чертеже</option>
-                  </select>
-                </label>
-              </div>
-            </details>
-            {geomNote && <div data-sketch-auto="note" style={{ color: geomBad ? "#b03a2e" : "#2f6f4f" }}>{geomNote}</div>}
           </div>
+        )}
+        {isBase && buildPieces && (
+          <details data-panel="sketch-geom" style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "5px 7px", background: "#fff" }}>
+            <summary style={{ cursor: "pointer", color: "#5a6b62", fontSize: 11.5 }}>Автогенератор основы (эксперимент) — можно не использовать</summary>
+            <div style={{ display: "grid", gap: 5, marginTop: 5 }}>
+              <div style={{ color: "#5a6b62" }}>
+                Автоматический черновик по лекалам. Для сайта лучше загрузить свой рисунок выше — он сохранится как основа.
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <button data-sketch-base="build" disabled={geomBusy} onClick={() => void buildBase()} style={btn}>
+                  {geomBusy ? "Собираю…" : "◨ Собрать основу (вид изделия)"}
+                </button>
+              </div>
+              <details style={{ borderTop: "1px solid #dfe8e2", paddingTop: 4 }}>
+                <summary style={{ cursor: "pointer", color: "#5a6b62", fontSize: 11.5 }}>Черновик из лекала (не основа)</summary>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                  <button data-sketch-auto="build" disabled={geomBusy} onClick={() => void buildFromGeometry()} style={btn}>
+                    {geomBusy ? "Собираю…" : "⟳ Собрать черновик из чертежа"}
+                  </button>
+                  <label style={{ color: "#5a6b62" }}>деталь:{" "}
+                    <select data-sketch-auto="half" value={halfMode} onChange={(e) => setHalfMode(e.target.value as "auto" | "yes" | "no")}>
+                      <option value="auto">определить сама</option>
+                      <option value="yes">половина (развернуть)</option>
+                      <option value="no">целая</option>
+                    </select>
+                  </label>
+                  <label style={{ color: "#5a6b62" }}>горловина:{" "}
+                    <select data-sketch-auto="neck" value={neckMode} onChange={(e) => setNeckMode(e.target.value as "as" | "round")}>
+                      <option value="round">круглая</option>
+                      <option value="as">как в чертеже</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+              {geomNote && <div data-sketch-auto="note" style={{ color: geomBad ? "#b03a2e" : "#2f6f4f" }}>{geomNote}</div>}
+            </div>
+          </details>
         )}
         <label style={{ display: "inline-block" }}>
           <span style={btn}>{sketch ? "Заменить рисунок" : "＋ Загрузить рисунок"}</span>
