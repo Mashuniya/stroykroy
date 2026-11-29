@@ -1032,10 +1032,11 @@
         var active = String(o.value) === k;
         var label = valueLabel({ value: k, label: k });
         (o.values || []).forEach(function (v) { if (String(v.value) === k) label = valueLabel(v); });
-        var b = h('button', { type: 'button', class: 'sk-pic', title: label, 'aria-pressed': active ? 'true' : 'false' });
+        var b = h('button', { type: 'button', class: 'sk-pic', title: label, 'aria-label': label, 'aria-pressed': active ? 'true' : 'false' });
         var im = h('img', { src: vars[k].src, alt: label, class: 'sk-pic__img' });
         b.appendChild(im);
-        b.appendChild(h('span', { text: label }));
+        // подпись под картинкой — только если это человеческое название, а не «вариант 109»
+        if (!/^вариант \d/.test(label)) b.appendChild(h('span', { text: label }));
         b.addEventListener('click', function () { pendingPrev = JSON.parse(JSON.stringify(sel)); sel.options[o.name] = Number(k); request(true); });
         pics.appendChild(b);
         btns[k] = b;
