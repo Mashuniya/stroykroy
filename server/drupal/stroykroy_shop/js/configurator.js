@@ -989,7 +989,8 @@
     // Ничего не прячем: опции, которые на текущем варианте не влияют на чертёж,
     // уходят в свёрнутый блок «Ещё варианты» — покупатель видит, что они есть.
     // Служебные опции (с пометкой «Служебная» в подсказке) покупателю не показываем.
-    var all = (form.options || []).filter(function (o) { return !(o.hint && /^Служебная/.test(o.hint)); });
+    // Опцию с одним значением тоже не показываем: это не выбор («Волан: без волана», когда воланов нет).
+    var all = (form.options || []).filter(function (o) { return !(o.hint && /^Служебная/.test(o.hint)) && !(o.values && o.values.length < 2); });
     var on = all.filter(function (o) { return o.usable !== false; });
     var offOpts = all.filter(function (o) { return o.usable === false; });
     // подпись без значения: ввод в поле не должен пересобирать блок и отбирать фокус
