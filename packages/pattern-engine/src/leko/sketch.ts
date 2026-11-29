@@ -490,6 +490,8 @@ export interface FlatSketchOptions {
   referenceLength?: number;
   /** Длина готового вида (см): строится от той же опорной картинки, только низ короче/длиннее. */
   targetLength?: number;
+  /** Чуть уже по бокам: 0.96 — на 4 % уже, 1 — как в построении. */
+  widthFactor?: number;
 }
 
 interface FlatMetrics {
@@ -575,7 +577,13 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
   const baseM = flatMetrics(pieces, refL0);
   if (!baseM) return { front: null, back: null, used: {} };
   // длина (низ) может быть короче/длиннее опорной; всё остальное — от опорной картинки
-  const m = { ...baseM, L: opts.targetLength ?? baseM.L };
+  const wf = opts.widthFactor ?? 1;
+  const m = {
+    ...baseM,
+    L: opts.targetLength ?? baseM.L,
+    bust: baseM.bust * wf, waist: baseM.waist * wf, hip: baseM.hip * wf, hem: baseM.hem * wf,
+    shoulder: baseM.shoulder * wf, neck: baseM.neck * wf,
+  };
   const W = opts.width ?? 600, H = opts.height ?? 800, pad = opts.padding ?? 40;
   const fill = opts.fill ?? "#ffffff", stroke = opts.stroke ?? "#333333", sw = opts.strokeWidth ?? 1.7;
   const maxHalf = Math.max(m.bust, m.hip, m.hem);

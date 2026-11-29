@@ -230,7 +230,7 @@ export default function SketchPanel(props: {
     setGeomBusy(true); setGeomBad(false); setGeomNote("");
     try {
       const pieces = buildPieces();
-      const sk = leko.garmentFlatSvg(pieces, { width: 600, height: 800 });
+      const sk = leko.garmentFlatSvg(pieces, { width: 600, height: 800, widthFactor: 0.96 });
       if (!sk.front) {
         setGeomBad(true);
         setGeomNote("Не нашлась деталь переда — основу не из чего собрать.");
