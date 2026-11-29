@@ -94,6 +94,8 @@
 
   // Предыдущий выбор: вместе с ним сервер сравнит чертежи и скажет, какие детали изменились
   var pendingPrev = null;
+  // Воротник подключён автоматически: один раз ставим «Обработка горловины = стойка»
+  var elementDefaultsDone = false;
 
 
   function run() {
@@ -186,6 +188,18 @@
   function apply(j) {
     form = j.form;
     if (startFigure === undefined) startFigure = form.figure;
+    // Воротник на сайте подключается сам (выбора нет): сразу ставим обработку горловины «стойка»,
+    // иначе его деталь не строится и воротник «пропадает».
+    if (!elementDefaultsDone) {
+      elementDefaultsDone = true;
+      var hasCollar = (form.elements || []).some(function (e) { return e.kind === 'collar' && e.selected; });
+      var ft = (form.options || []).filter(function (o) { return o.name === 'facing_t'; })[0];
+      if (hasCollar && ft && sel.options.facing_t === undefined) {
+        sel.options.facing_t = 5;
+        request(true);
+        return;
+      }
+    }
     if (!els.preview) build();
     els.preview.classList.remove('is-loading');
     if (j.error) {
@@ -940,13 +954,16 @@
 
   /* ---------- опции и элементы ---------- */
   var elsSig = '';
+  // Воротник подключается автоматически (решение заказчицы): выбора «без воротника / воротник» нет.
+  var HIDDEN_ELEMENT_KINDS = { collar: true };
   function syncElements() {
-    var sig = JSON.stringify(form.elements.map(function (e) {
+    var visible = form.elements.filter(function (e) { return !HIDDEN_ELEMENT_KINDS[e.kind]; });
+    var sig = JSON.stringify(visible.map(function (e) {
       return [e.kind, e.title, e.choices.map(function (c) { return c.id + '|' + c.name; })];
     }));
     if (sig === elsSig) {
       // список тот же — только поправляем выбранное значение, не пересоздавая список
-      form.elements.forEach(function (e) {
+      visible.forEach(function (e) {
         var s = els.elSel && els.elSel[e.kind];
         if (s && s.value !== e.selected) s.value = e.selected;
       });
@@ -955,9 +972,9 @@
     elsSig = sig;
     els.elements.textContent = '';
     els.elSel = {};
-    if (!form.elements.length) return;
+    if (!visible.length) return;
     els.elements.appendChild(h('h3', { text: 'Модель' }));
-    form.elements.forEach(function (e) {
+    visible.forEach(function (e) {
       var s = h('select', {});
       e.choices.forEach(function (c) { s.appendChild(h('option', { value: c.id, text: c.name })); });
       s.value = e.selected;
