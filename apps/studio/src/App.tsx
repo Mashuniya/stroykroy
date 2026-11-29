@@ -2969,7 +2969,8 @@ export default function App() {
                 )}
               </div>
             )}
-            {shownGroups.some((g) => g.inputs.length) && <div style={{ fontSize: 12, fontWeight: "bold", marginBottom: 6 }}>Опции</div>}
+            {shownGroups.some((g) => g.inputs.length) && <div style={{ fontSize: 12, fontWeight: "bold", marginBottom: 2 }}>Опции</div>}
+            {shownGroups.some((g) => g.inputs.length) && <div style={{ fontSize: 10.5, color: "#5a6b62", marginBottom: 6 }}>Раскройте опцию — внутри галочка «показывать покупателю». Не отмечено ничего — на сайте видны все.</div>}
             {OPTION_BLOCKS.flatMap((blk) => {
               const items = shownGroups.flatMap((g) => g.inputs.map((o) => ({ o, gid: g.id })))
                 .filter((x) => blockOf(x.o.name, x.o.title) === blk)
@@ -2990,6 +2991,22 @@ export default function App() {
                   </button>
                   {open && (
                     <div style={{ padding: "0 7px 6px" }}>
+                      {(current.kind ?? "base") === "base" && (() => {
+                        // Галочка «показывать покупателю» — та же пометка, что блок «В каталоге»: пишется в shownOptions основы.
+                        // Не отмечена ни одна — на сайте видны все опции; отмечены — только они.
+                        const all = optionGroups.flatMap((g) => g.inputs.map((x) => x.name));
+                        const cur = current.shownOptions ?? all;
+                        const on = cur.includes(o.name);
+                        return (
+                          <label data-shown-option={o.name} title="Видна ли эта опция покупателю на сайте. Не отмечено ничего — видны все."
+                            style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, margin: "2px 0 6px", color: on ? "#2f6f4f" : "#8a6d1f" }}>
+                            <input type="checkbox" checked={on}
+                              onChange={(e) => patchCurrent({ shownOptions: e.target.checked ? [...cur, o.name] : cur.filter((x) => x !== o.name) })} />
+                            показывать покупателю{!on && <span style={{ color: "#8a9a92" }}> (сейчас скрыта)</span>}
+                          </label>
+                        );
+                      })()}
+                      {o.hidden && <div style={{ fontSize: 10.5, color: "#8a6d1f", marginBottom: 4 }}>🔒 служебная опция модели — покупателю не показывается в любом случае</div>}
                       {o.values && (o.name === "opt_5" || o.name === "opt_6" || o.name === "opt_31") ? (
                         <NeckThumbs which={o.name === "opt_5" ? "front" : o.name === "opt_6" ? "back" : "hem"} current={o.value}
                           vals={o.values.map((v) => (typeof v === "number" ? v : v[0]))}

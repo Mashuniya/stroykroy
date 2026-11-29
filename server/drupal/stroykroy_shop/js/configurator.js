@@ -827,15 +827,18 @@
   }
 
   function syncOptions() {
+    // Показываем только опции, которые на этом варианте что-то меняют: «не влияет» покупателю не нужны.
+    // Набор получается динамическим: выбрал длину рукава — появилась обработка низа рукава, и наоборот.
+    var shown = (form.options || []).filter(function (o) { return o.usable !== false; });
     // подпись без значения: ввод в поле не должен пересобирать блок и отбирать фокус
-    var sig = JSON.stringify(form.options.map(function (o) {
-      return [o.name, o.title, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || '', o.usable !== false];
+    var sig = JSON.stringify(shown.map(function (o) {
+      return [o.name, o.title, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || ''];
     }));
     if (sig === optionsSig) { updateOptionValues(); return; }
     optionsSig = sig;
     els.options.textContent = '';
     els.optCtl = {};
-    if (!form.options.length) return;
+    if (!shown.length) return;
     els.options.appendChild(h('h3', { text: 'Опции' }));
     // рисунки значений: если у выбранного элемента рисунок зависит от опции, значения выбираются по картинкам
     var picOpt = {};
@@ -843,7 +846,7 @@
       var es = (cfg.elementSketches || {})[e.kind] && cfg.elementSketches[e.kind][e.selected];
       if (es && es.variantOption && es.variants) picOpt[es.variantOption] = es.variants;
     });
-    form.options.forEach(function (o) {
+    shown.forEach(function (o) {
       els.options.appendChild(h('label', { text: o.title }));
       if (picOpt[o.name]) {
         var vars = picOpt[o.name], row = h('div', { class: 'sk-pics' }), btns = {};

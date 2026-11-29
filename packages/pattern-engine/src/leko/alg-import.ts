@@ -340,8 +340,8 @@ function walkS(ss: Stmt[], f: (s: Stmt) => void) { for (const s of ss) { f(s); i
 const EASE_TITLES: Record<string, string> = {
   vertical_shrinkage: "Усадка по длине, %",
   horizontal_shrinkage: "Усадка по ширине, %",
-  vertical_compression: "Уплотнение по длине, %",
-  horizontal_compression: "Уплотнение по ширине, %",
+  vertical_compression: "Растяжение по длине, %",
+  horizontal_compression: "Растяжение по ширине, %",
   bust_dart_length: "Длина нагрудной вытачки",
   bust_dart_height: "Высота нагрудной вытачки",
   shoulder_width: "Ширина плеча",
