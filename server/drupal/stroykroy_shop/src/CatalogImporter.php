@@ -109,10 +109,14 @@ class CatalogImporter {
       $sketch = $this->saveSketch("$cid-base", $p['sketch'] ?? NULL);
       if ($sketch) {
         $sketch['anchors'] = $this->cleanPoints($p['sketch']['anchors'] ?? []);
+        // варианты рисунка основы по значениям опции (горловина, форма низа): без них сайт
+        // показывает только текстовый список, а покупателю нужны картинки
+        $this->attachVariants($sketch, "$cid-base", (array) ($p['sketch'] ?? []));
         // вид сзади: свой рисунок и свои точки привязки
         $back = $this->saveSketch("$cid-base-back", $p['sketch']['back'] ?? NULL);
         if ($back) {
           $back['anchors'] = $this->cleanPoints($p['sketch']['back']['anchors'] ?? []);
+          $this->attachVariants($back, "$cid-base-back", (array) ($p['sketch']['back'] ?? []));
           $sketch['back'] = $back;
         }
         $payload['sketch'] = $sketch;
@@ -332,6 +336,31 @@ class CatalogImporter {
     return $out;
   }
 
+  /**
+   * Варианты рисунка по значениям опции (горловина, форма низа, длина рукава…).
+   * Каждый вариант сохраняется отдельным PNG; запоминаем, к какой опции относятся картинки.
+   */
+  protected function attachVariants(array &$sk, string $slug, array $src): void {
+    $opt = (string) ($src['variantOption'] ?? '');
+    if ($opt === '' || !is_array($src['variants'] ?? NULL)) {
+      return;
+    }
+    foreach ($src['variants'] as $val => $v) {
+      $val = (string) $val;
+      if (!is_array($v) || !preg_match('/^-?[0-9]+(\.[0-9]+)?$/', $val)) {
+        continue;
+      }
+      $vs = $this->saveSketch("$slug-v" . str_replace(['.', '-'], ['_', 'm'], $val), $v);
+      if ($vs) {
+        $vs['points'] = $this->cleanPoints($v['points'] ?? []);
+        $sk['variants'][$val] = $vs;
+      }
+    }
+    if (!empty($sk['variants'])) {
+      $sk['variantOption'] = $opt;
+    }
+  }
+
   /** Один вид рисунка элемента (спереди или сзади) с точками и рисунками по значениям опции. */
   protected function elementSketchView(string $slug, $src): ?array {
     $sk = $this->saveSketch($slug, $src);
@@ -341,23 +370,7 @@ class CatalogImporter {
     $sk['points'] = $this->cleanPoints($src['points'] ?? []);
     $sk['behind'] = !empty($src['behind']);
     // рисунки по значениям опции (например, длина рукава)
-    $opt = (string) ($src['variantOption'] ?? '');
-    if ($opt !== '' && is_array($src['variants'] ?? NULL)) {
-      foreach ($src['variants'] as $val => $v) {
-        $val = (string) $val;
-        if (!preg_match('/^-?[0-9]+(\.[0-9]+)?$/', $val)) {
-          continue;
-        }
-        $vs = $this->saveSketch("$slug-v" . str_replace(['.', '-'], ['_', 'm'], $val), $v);
-        if ($vs) {
-          $vs['points'] = $this->cleanPoints($v['points'] ?? []);
-          $sk['variants'][$val] = $vs;
-        }
-      }
-      if (!empty($sk['variants'])) {
-        $sk['variantOption'] = $opt;
-      }
-    }
+    $this->attachVariants($sk, $slug, (array) $src);
     return $sk;
   }
 

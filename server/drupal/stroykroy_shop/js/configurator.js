@@ -981,6 +981,8 @@
       var es = (cfg.elementSketches || {})[e.kind] && cfg.elementSketches[e.kind][e.selected];
       if (es && es.variantOption && es.variants) picOpt[es.variantOption] = es.variants;
     });
+    // варианты рисунка основы (горловина, форма низа…): покупатель выбирает значение по картинкам
+    if (cfg.sketch && cfg.sketch.variantOption && cfg.sketch.variants) picOpt[cfg.sketch.variantOption] = cfg.sketch.variants;
 
     function addGroup(title, items, open, note) {
       var det = h('details', { class: 'sk-optgrp' });
