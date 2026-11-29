@@ -246,3 +246,88 @@ function _stroykroy_shop_sketch_urls($gen, array $sk): array {
   }
   return $sk;
 }
+
+/**
+ * Implements hook_cron(): дособирает файлы оплаченных заказов, у которых их нет.
+ *
+ * Если в момент оплаты движок споткнулся (перезапуск, таймаут, ошибка построения),
+ * покупатель открывает «Файлы заказа» и видит пусто. Крон повторяет сборку:
+ * не чаще раза в 15 минут, не больше 3 заказов и 2 минут за прогон, и перестаёт трогать
+ * заказ после 3 неудач (сломанное построение не должно долбить движок вечно —
+ * такой заказ виден в отчёте «Заказы без файлов» и собирается кнопкой вручную).
+ *
+ * Настройки (можно переопределить в settings.php):
+ *   $settings['stroykroy_retry_interval'] = 900;   // секунд между прогонами
+ *   $settings['stroykroy_retry_days'] = 14;        // за сколько дней смотреть заказы
+ *   $settings['stroykroy_retry_limit'] = 3;        // сколько заказов за прогон
+ *   $settings['stroykroy_retry_seconds'] = 120;    // сколько секунд максимум тратить за прогон
+ *   $settings['stroykroy_retry_max_fails'] = 3;    // сколько раз пробовать один заказ
+ */
+function stroykroy_shop_cron() {
+  $now = \Drupal::time()->getRequestTime();
+  $interval = (int) \Drupal\Core\Site\Settings::get('stroykroy_retry_interval', 900);
+  $last = (int) (\Drupal::state()->get('stroykroy_shop.files_retry_last') ?? 0);
+  if ($last && $now - $last < $interval) {
+    return;
+  }
+
+  $days = (int) \Drupal\Core\Site\Settings::get('stroykroy_retry_days', 14);
+  $limit = (int) \Drupal\Core\Site\Settings::get('stroykroy_retry_limit', 3);
+  $maxFails = (int) \Drupal\Core\Site\Settings::get('stroykroy_retry_max_fails', 3);
+  $budget = (int) \Drupal\Core\Site\Settings::get('stroykroy_retry_seconds', 120);
+  $started = time();
+
+  $storage = \Drupal::entityTypeManager()->getStorage('commerce_order');
+  $ids = $storage->getQuery()
+    ->accessCheck(FALSE)
+    ->condition('state', 'completed')
+    ->condition('changed', $now - $days * 86400, '>=')
+    ->sort('changed', 'DESC')
+    ->range(0, 100)
+    ->execute();
+  if (!$ids) {
+    return;
+  }
+
+  $files = \Drupal::service('stroykroy_shop.order_files');
+  $logger = \Drupal::logger('stroykroy_shop');
+  $fails = \Drupal::state()->get('stroykroy_shop.files_retry_fails') ?? [];
+  $done = 0;
+
+  foreach ($storage->loadMultiple($ids) as $order) {
+    if ($done >= $limit || time() - $started > $budget) {
+      break;
+    }
+    if (!$files->hasPatterns($order)) {
+      continue;
+    }
+    if (!$files->missingItems($order, $files->meta($order->id()))) {
+      continue; // всё уже собрано
+    }
+    $id = (int) $order->id();
+    $number = (string) ($order->getOrderNumber() ?: $id);
+    $fail = $fails[$id] ?? ['n' => 0, 't' => 0];
+    if ($fail['n'] >= $maxFails) {
+      continue; // этот заказ не собирается — ждёт ручной пересборки
+    }
+    $done++;
+    if ($files->generate($order)) {
+      unset($fails[$id]);
+      $logger->notice('Файлы заказа @n собраны повтором по крону.', ['@n' => $number]);
+    }
+    else {
+      $tries = $fail['n'] + 1;
+      $fails[$id] = ['n' => $tries, 't' => $now];
+      $logger->warning('Повторная сборка файлов заказа @n не удалась (попытка @k из @max). Проверьте «Заказы без файлов» и журнал движка.', ['@n' => $number, '@k' => $tries, '@max' => $maxFails]);
+    }
+  }
+
+  // Записи о давних неудачах больше не нужны
+  foreach ($fails as $id => $fail) {
+    if ($now - (int) $fail['t'] > 30 * 86400) {
+      unset($fails[$id]);
+    }
+  }
+  \Drupal::state()->set('stroykroy_shop.files_retry_fails', $fails);
+  \Drupal::state()->set('stroykroy_shop.files_retry_last', $now);
+}

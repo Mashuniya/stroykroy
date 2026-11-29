@@ -124,4 +124,29 @@ class OrderFiles {
     return $allOk;
   }
 
+  /** В заказе есть позиции из конфигуратора (лекала с выбором покупателя). */
+  public function hasPatterns(OrderInterface $order): bool {
+    foreach ($order->getItems() as $item) {
+      if ($item->hasField('field_sk_selection') && !$item->get('field_sk_selection')->isEmpty()) {
+        return TRUE;
+      }
+    }
+    return FALSE;
+  }
+
+  /** ID позиций заказа, для которых в meta.json нет файлов. */
+  public function missingItems(OrderInterface $order, array $meta): array {
+    $out = [];
+    foreach ($order->getItems() as $item) {
+      if (!$item->hasField('field_sk_selection') || $item->get('field_sk_selection')->isEmpty()) {
+        continue;
+      }
+      $info = $meta[$item->id()] ?? NULL;
+      if (!$info || empty($info['files'])) {
+        $out[] = $item->id();
+      }
+    }
+    return $out;
+  }
+
 }

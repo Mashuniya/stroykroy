@@ -36,11 +36,11 @@ class FilesReportController extends ControllerBase {
     $rows = [];
     $checked = 0;
     foreach ($storage->loadMultiple($ids) as $order) {
-      if (!$this->hasPatterns($order)) {
+      if (!$files->hasPatterns($order)) {
         continue;
       }
       $checked++;
-      $missing = $this->missingItems($order, $files->meta($order->id()));
+      $missing = $files->missingItems($order, $files->meta($order->id()));
       if (!$missing) {
         continue;
       }
@@ -80,35 +80,6 @@ class FilesReportController extends ControllerBase {
     }
     $build['table'] = $table;
     return $build;
-  }
-
-  /**
-   * В заказе есть позиции из конфигуратора.
-   */
-  protected function hasPatterns(OrderInterface $order): bool {
-    foreach ($order->getItems() as $item) {
-      if ($item->hasField('field_sk_selection') && !$item->get('field_sk_selection')->isEmpty()) {
-        return TRUE;
-      }
-    }
-    return FALSE;
-  }
-
-  /**
-   * ID позиций, для которых в meta.json нет файлов.
-   */
-  protected function missingItems(OrderInterface $order, array $meta): array {
-    $out = [];
-    foreach ($order->getItems() as $item) {
-      if (!$item->hasField('field_sk_selection') || $item->get('field_sk_selection')->isEmpty()) {
-        continue;
-      }
-      $info = $meta[$item->id()] ?? NULL;
-      if (!$info || empty($info['files'])) {
-        $out[] = $item->id();
-      }
-    }
-    return $out;
   }
 
 }
