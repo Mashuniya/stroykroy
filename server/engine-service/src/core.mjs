@@ -1,4 +1,4 @@
-﻿// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
+// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
 // Скрипты построения никогда не покидают сервер: наружу уходят только поля формы и картинка с водяным знаком.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -270,16 +270,24 @@ function resolve(model, sel = {}) {
 
 function optionList(ch, base, model = null) {
   const seen = new Set(["seam_allowance"]);
+  const sleeveOn = (ch.elements || []).some((e) => e.c && (e.c.kind === "sleeve" || /рукав/i.test(e.c.name || "")));
   const groups = [{ inputs: ch.own.inputs.filter((i) => i.option) }, ...ch.elements.map((e) => ({ inputs: e.result.inputs.filter((i) => i.option) }))];
   const names = Array.isArray(base.shownOptions) ? new Set(base.shownOptions) : null;
   // Какие значения опций можно дать покупателю (отмечено в мастерской галочками): остальные не показываем
   const shownVals = model && model.shownValues && typeof model.shownValues === "object" ? model.shownValues : null;
   const out = [];
-  for (const g of groups) for (const i of g.inputs) {
+  for (let gi = 0; gi < groups.length; gi++) for (const i of groups[gi].inputs) {
     if (seen.has(i.name)) continue;
     seen.add(i.name);
     if (names && !names.has(i.name)) continue;
+    // С рукавом пройму не обрабатывают: у основы «Обработка проймы» уходит, вступает обработка рукава (тот же параметр у элемента)
+    if (gi === 0 && sleeveOn && i.name === "facing_s") continue;
     let vals = i.values ? i.values.map((v) => (typeof v === "number" ? { value: v, label: String(v) } : { value: v[0], label: v[1] })) : null;
+    // opt_8 — общий параметр «рукав или пройма»: с рукавом только длины рукава (1–6), без рукава — обработка проймы (0, 11–13)
+    if (vals && i.name === "opt_8") {
+      const keep = vals.filter((v) => (sleeveOn ? v.value >= 1 && v.value <= 6 : v.value === 0 || (v.value >= 11 && v.value <= 13)));
+      if (keep.length) vals = keep;
+    }
     const allow = shownVals && Array.isArray(shownVals[i.name]) ? shownVals[i.name] : null;
     if (vals && allow && allow.length) {
       const set = new Set(allow);
