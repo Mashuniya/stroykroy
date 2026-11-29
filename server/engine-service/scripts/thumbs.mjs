@@ -20,7 +20,7 @@ const files = fs.readdirSync(MODELS_DIR).filter((f) => f.endsWith(".json") && (!
 for (const f of files) {
   const model = JSON.parse(fs.readFileSync(path.join(MODELS_DIR, f), "utf8"));
   for (const [option, piece, part] of OPTS) {
-    const file = path.join(OUT, `${model.id}__${option}__${piece}__${part}__v3.json`);
+    const file = path.join(OUT, `${model.id}__${option}__${piece}__${part}__v4.json`);
     const t0 = Date.now();
     const r = variantThumbs(model, {}, { option, piece, part });
     if (r.error) {
@@ -31,4 +31,5 @@ for (const f of files) {
     console.log(model.id, option, "готово:", r.items.length, `${Date.now() - t0}мс`);
   }
 }
+
 

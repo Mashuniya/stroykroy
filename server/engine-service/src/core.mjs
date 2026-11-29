@@ -653,19 +653,21 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   const S = Math.max(48, Math.min(120, Math.round(size)));
   const W = two ? S * 2 : S;
   const k = (S - 8) / Math.max(win.x1 - win.x0, win.y1 - win.y0, 1);
-  const path = (pts, ox) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(ox + 4 + (p.x - win.x0) * k).toFixed(1)} ${(4 + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
+  const cw = (win.x1 - win.x0) * k, ch = (win.y1 - win.y0) * k;
+  const ox = Math.max(0, (S - cw) / 2), oy = Math.max(0, (S - ch) / 2);
+  const path = (pts, dx, dy) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(dx + (p.x - win.x0) * k).toFixed(1)} ${(dy + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
   const drawn = items.map((it, idx) => {
     if (!it.ok) return { value: it.value, label: it.label, ok: false, svg: "" };
     const clip = `v${idx}`;
     if (!two) {
       const p = piece === "back" ? it.back : it.front;
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, 0)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
       return { value: it.value, label: it.label, ok: true, svg };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
-      + `<g clip-path="url(#${clip}a)"><path d="${path(it.front, 0)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
-      + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
+      + `<g clip-path="url(#${clip}a)"><path d="${path(it.front, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
+      + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S + ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
       + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
     return { value: it.value, label: it.label, ok: true, svg };
