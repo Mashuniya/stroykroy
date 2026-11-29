@@ -48,6 +48,8 @@ const SWEAT_BUILTIN_ID = "wsw210-sweatshirt-builtin";
 const MANISHKA_BUILTIN_ID = "manishka-machine-builtin";
 /** Флаг «манишка уже добавлена в список»: удалил — не вернётся (как у свитшота). */
 const MANISHKA_SEEDED_KEY = "stroykroy.manishkaSeeded1";
+/** Флаг «встроенное платье ЕМКО уже показывалось»: удалил — не вернётся при следующем запуске. */
+const EMKO_SEEDED_KEY = "stroykroy.emkoSeeded1";
 const EMKO_DRESS_SCRIPT = `// ЕМКО СЭВ — базовая конструкция платья (спинка + перед), группа «Ж».
 // Перенесено 1:1 из формул таблицы 7 методики (это то самое построение,
 // что раньше было в отдельной вкладке «Формулы ЕМКО»). Мерки M.rz7...rz57
@@ -597,17 +599,19 @@ export default function App() {
     const sweat: SavedConstruction = { id: SWEAT_BUILTIN_ID, name: "Свитшот женский (WSW210, из Leko)", script: SWEATSHIRT_SCRIPT };
     // манишка для вязальной машины — тоже один раз
     const manishka: SavedConstruction = { id: MANISHKA_BUILTIN_ID, name: "Манишка (вязальная машина)", script: MANISHKA_SCRIPT };
-    let seeded = false, manishkaSeeded = false;
+    let seeded = false, manishkaSeeded = false, emkoSeeded = false;
     try {
       seeded = localStorage.getItem("stroykroy.sweatSeeded2") === "1";
       manishkaSeeded = localStorage.getItem(MANISHKA_SEEDED_KEY) === "1";
+      emkoSeeded = localStorage.getItem(EMKO_SEEDED_KEY) === "1";
     } catch { /* без хранилища — просто добавим */ }
     const extra = [
+      // встроенное платье ЕМКО добавляем один раз: удалил — не возвращается (как свитшот и манишка)
+      ...(emkoSeeded || saved.some((c) => c.id === EMKO_BUILTIN_ID) ? [] : [emkoBuiltin]),
       ...(seeded || saved.some((c) => c.id === SWEAT_BUILTIN_ID) ? [] : [sweat]),
       ...(manishkaSeeded || saved.some((c) => c.id === MANISHKA_BUILTIN_ID) ? [] : [manishka]),
     ];
-    if (saved.length === 0) return [emkoBuiltin, ...extra, createConstruction("Новое построение", STARTER_SCRIPT)];
-    if (!saved.some((c) => c.id === EMKO_BUILTIN_ID)) return [emkoBuiltin, ...upgradeManishka(saved), ...extra];
+    if (saved.length === 0) return [...extra, createConstruction("Новое построение", STARTER_SCRIPT)];
     return dedupeByFileStatic(upgradeManishka([...saved, ...extra]));
   });
   const [currentId, setCurrentId] = useState<string>(() => {
@@ -654,7 +658,7 @@ export default function App() {
     });
     return () => { alive = false; };
   }, []);
-  useEffect(() => { if (!storeReady) return; saveConstructions(constructions); try { localStorage.setItem("stroykroy.sweatSeeded2", "1"); localStorage.setItem(MANISHKA_SEEDED_KEY, "1"); } catch { /* ok */ } }, [constructions, storeReady]);
+  useEffect(() => { if (!storeReady) return; saveConstructions(constructions); try { localStorage.setItem("stroykroy.sweatSeeded2", "1"); localStorage.setItem(MANISHKA_SEEDED_KEY, "1"); localStorage.setItem(EMKO_SEEDED_KEY, "1"); } catch { /* ok */ } }, [constructions, storeReady]);
   useEffect(() => { saveSelectedId(currentId); }, [currentId]);
 
   function setScript(next: string) {
