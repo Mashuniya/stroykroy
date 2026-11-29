@@ -45,3 +45,63 @@
 .sk-cfg .sk-mine__btn--del { color: #a33; border-color: #d3a6a6; }
 /* Подсказка о неверном значении: поле мерки, роста или обхвата */
 .sk-hint--bad { color: #b3261e; font-size: 12px; line-height: 1.3; margin: 2px 0 6px; }
+
+/* --- прилипающее превью: тема держит карточку товара в article.overflow-hidden,
+   а overflow у предка отключает position: sticky. clip не создаёт контейнер прокрутки,
+   поэтому обрезка остаётся, а чертёж снова «липнет». Класс ставит configurator.js. --- */
+.sk-no-clip, article.sk-no-clip { overflow: visible !important; overflow: clip !important; }
+.sk-product__left { z-index: 2; }
+
+/* --- кнопка «во весь экран» и сам полноэкранный вид --- */
+.sk-cfg__preview { position: relative; }
+.sk-fs-btn { position: absolute; top: 12px; right: 12px; z-index: 3; width: 36px; height: 36px; padding: 0;
+  border: 1px solid #c7d6cd; border-radius: 8px; background: rgba(255,255,255,.92); color: #0b7a62;
+  font-size: 18px; line-height: 1; cursor: pointer; }
+.sk-fs-btn:hover { background: #fff; border-color: #0b7a62; }
+body.sk-fs-open { overflow: hidden; }
+.sk-fs { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(12, 20, 16, .92); }
+.sk-fs img { max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); width: auto; height: auto;
+  object-fit: contain; background: #fff; border-radius: 8px; }
+.sk-fs__close { position: absolute; top: 16px; right: 16px; padding: 8px 14px; border: 0; border-radius: 6px;
+  background: #fff; color: #1b2b22; font-size: 14px; cursor: pointer; }
+
+/* --- телефон: маленькое превью полоской сверху, когда большой чертёж уехал --- */
+.sk-mbar { position: fixed; top: 0; left: 0; right: 0; z-index: 900; display: none; align-items: center;
+  gap: 10px; height: 92px; padding: 6px 10px; background: rgba(255,255,255,.97);
+  box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.sk-mbar.is-on { display: flex; }
+.sk-mbar img { height: 80px; width: auto; max-width: 55%; object-fit: contain; background: #f6f8f6; border-radius: 6px; }
+.sk-mbar__open { margin-left: auto; padding: 8px 12px; border: 1px solid #0b7a62; background: #fff;
+  color: #0b7a62; border-radius: 6px; font-size: 13px; cursor: pointer; }
+
+/* --- «что изменилось» после смены опции --- */
+.sk-cfg__changed { margin-top: 6px; padding: 6px 10px; font-size: 13px; color: #8a4b00;
+  background: #fff6e5; border: 1px solid #f0d3a1; border-radius: 6px; }
+.sk-cfg__preview.is-flash { box-shadow: 0 0 0 3px rgba(11,122,98,.45); transition: box-shadow .2s; }
+
+/* --- панель опций: группы вместо длинного списка --- */
+.sk-cfg .sk-optgrp { margin: 10px 0; padding: 0 10px 4px; border: 1px solid #e3e8e4; border-radius: 8px; background: #fff; }
+.sk-cfg .sk-optgrp > summary { display: flex; align-items: center; gap: 8px; padding: 10px 0 8px;
+  font-weight: 600; font-size: 15px; cursor: pointer; list-style: none; }
+.sk-cfg .sk-optgrp > summary::-webkit-details-marker { display: none; }
+.sk-cfg .sk-optgrp > summary::before { content: "▸"; color: #0b7a62; font-size: 12px; }
+.sk-cfg .sk-optgrp[open] > summary::before { content: "▾"; }
+.sk-optgrp__count { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: #eef3ef;
+  color: #6b7a72; font-weight: 400; font-size: 12px; }
+.sk-opt { padding: 8px 0; border-top: 1px dashed #eef1ef; }
+.sk-opt:first-child { border-top: 0; }
+.sk-opt__head { display: flex; align-items: center; gap: 8px; }
+.sk-cfg .sk-opt__head .sk-opt__label { margin: 0; font-size: 14px; color: #222; }
+.sk-opt__badge { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: #fbf3e3;
+  color: #8a6d3b; font-size: 11px; white-space: nowrap; }
+.sk-opt__desc { margin: 2px 0 6px; color: #6b7a72; font-size: 12.5px; line-height: 1.3; }
+.sk-opt .sk-opt__select, .sk-opt .sk-opt__input { width: 100%; box-sizing: border-box; padding: 7px 9px;
+  font-size: 15px; border: 1px solid #c9c9c9; border-radius: 6px; background: #fff; }
+.sk-opt--off .sk-opt__label, .sk-opt--off .sk-opt__desc { color: #8a968f; }
+.sk-opt--off .sk-opt__select, .sk-opt--off .sk-opt__input { opacity: .75; }
+.sk-pics { display: flex; flex-wrap: wrap; gap: 6px; }
+.sk-pic { margin: 0; padding: 3px; border: 2px solid #c7d6cd; background: #fff; border-radius: 6px;
+  cursor: pointer; text-align: center; font-size: 11px; vertical-align: top; }
+.sk-pic.is-active { border-color: #0b7a62; }
+.sk-pic__img { display: block; height: 64px; width: auto; max-width: 90px; object-fit: contain; }

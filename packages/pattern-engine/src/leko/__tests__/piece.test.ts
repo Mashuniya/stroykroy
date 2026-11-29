@@ -134,6 +134,11 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   // при большом увеличении холст растёт вместе с содержимым (раньше обрезалось по 1000×800)
   const big = renderScriptSvg(vars, { pieces: [pc], scale: 200 });
   assert(Number(/width="(\d+)"/.exec(big)![1]) >= 2000, "при масштабе 200 px/см холст не меньше содержимого (нет обрезки)");
+  // поворот по долевой не должен выводить деталь за viewBox (раньше границы считались по неповёрнутой детали)
+  const turned = renderScriptSvg(vars, { pieces: [pc], scale: 10, pieceTransforms: { SQ: { dx: 0, dy: 0, angle: 45 } }, width: 1, height: 1 });
+  const tb = /viewBox="0 0 (\d+) (\d+)"/.exec(turned)!;
+  const expectTurned = Math.ceil(2 * 40 + 10 * 10 * Math.SQRT2) - 1;
+  assert(Number(tb[1]) >= expectTurned, `квадрат 10×10 см под 45° помещается в холст целиком: ширина ${tb[1]}, нужно ≥ ${expectTurned}`);
 }
 
 // --- припуски можно скрыть при рисовании (чертёж не «прыгает») ---
@@ -142,8 +147,13 @@ const A = point(0, 0), B = point(10, 0), C = point(10, 10), D = point(0, 10);
   const vars = { a: A, b: B, c: C, d: D };
   const on = renderScriptSvg(vars, { pieces: [pc], scale: 10 });
   const off = renderScriptSvg(vars, { pieces: [pc], scale: 10, showAllowance: false });
-  assert(on.includes("stroke-dasharray=\"5 3\""), "припуски по умолчанию показаны (пунктир)");
-  assert(!off.includes("stroke-dasharray=\"5 3\""), "showAllowance:false — пунктира припуска нет");
+  // припуск — контрастный пунктир без прозрачности, толщиной 1.8: его должно быть видно на чертеже
+  assert(on.includes('stroke-dasharray="6 4"') && on.includes('stroke-width="1.8"'), "припуски по умолчанию показаны (контрастный пунктир 6-4)");
+  const allowanceLine = /<path[^>]*stroke-dasharray="6 4"[^>]*\/>/.exec(on)?.[0] ?? "";
+  assert(allowanceLine !== "" && !allowanceLine.includes("opacity"), "линия припуска без прозрачности");
+  assert(!off.includes('stroke-dasharray="6 4"'), "showAllowance:false — пунктира припуска нет");
+  const labelled = renderScriptSvg(vars, { pieces: [pc], scale: 10, allowanceLabel: "припуск 1 см" });
+  assert(labelled.includes("припуск 1 см"), "подпись припуска выводится у среза");
   assert(/width="(\d+)"/.exec(on)![1] === /width="(\d+)"/.exec(off)![1], "размер холста при выключении припусков не меняется");
   assert(off.includes('class="sv-mark"') && off.includes("data-piece-index"), "контур и ручка детали остаются");
 }

@@ -43,16 +43,63 @@
 
   var FIXING = 'Мы уже знаем об этой ошибке и исправляем её. Попробуйте другие параметры или загляните позже.';
 
+  /* ---------- опции: группы, пояснения, пометка «не влияет» ----------
+     Опции из алгоритма идут одним длинным списком. Группируем их по смыслу,
+     чтобы покупатель видел 3–4 блока вместо двадцати подряд идущих полей. */
+  var OPTION_GROUPS = [
+    { id: 'fit', title: 'Посадка и силуэт', names: ['opt_1', 'opt_2', 'fabric', 'opt_11', 'opt_31', 'opt_41', 'opt_183', 'opt_44', 'opt_43', 'opt_20', 'opt_10', 'waistdarts'] },
+    { id: 'neck', title: 'Горловина и пройма', names: ['opt_5', 'opt_6', 'opt_7', 'opt_81', 'facing_t', 'facing_s', 'opt_40', 'opt_401', 'regulated'] },
+    { id: 'close', title: 'Застёжка', names: ['opt_18', 'opt_21', 'opt_22'] },
+    { id: 'trim', title: 'Рукав и отделка', names: ['opt_8', 'opt_26', 'ruffle', 'flounce', 'ruche', 'flare', 'opt_facing', 'facing_v'] },
+  ];
+  // Короткое пояснение к опции: что именно она меняет. Для незнакомых опций пояснения нет.
+  var OPTION_HINTS = {
+    opt_1: 'насколько тянется полотно — от этого зависят прибавки на свободное облегание',
+    opt_2: 'насколько плотно изделие сидит по фигуре',
+    opt_5: 'вырез спереди: круглая, V, квадратная, на бретелях',
+    opt_6: 'вырез сзади',
+    opt_7: 'углубление выреза на спине (drop cut)',
+    opt_11: 'наклон плечевой линии — от квадратных плеч до сильно скошенных',
+    opt_18: 'как застёгивается спинка: без шва, шов, пуговицы',
+    opt_21: 'молния: нет, потайная, внахлёст, по центру',
+    opt_22: 'длина застёжки-молнии',
+    opt_31: 'линия низа: стандартная, закруглённая, асимметричная',
+    opt_41: 'вытачки по талии или изделие без них',
+    opt_44: 'нагрудная вытачка из бокового шва',
+    opt_81: 'форма проймы: стандартная, половина плеча, спущенное плечо',
+    opt_401: 'бретели на шею (холтер)',
+    facing_t: 'чем обработана горловина: обтачка, окантовка, стойка',
+    facing_s: 'чем обработана пройма',
+    opt_8: 'длина рукава',
+    opt_40: 'ширина бретели',
+    opt_45: 'боди или цельный купальник (параметр конструктора)',
+  };
+  // Значение без подписи («109») показываем как «вариант 109», а не голым числом или пустой строкой
+  function valueLabel(v) {
+    var lb = v.label === undefined || v.label === null ? '' : String(v.label).trim();
+    if (!lb || lb === String(v.value)) return 'вариант ' + v.value;
+    return lb;
+  }
+  function optionSig(o) {
+    return [o.name, o.title, o.usable === false ? 0 : 1, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || ''];
+  }
+
+  // Предыдущий выбор: вместе с ним сервер сравнит чертежи и скажет, какие детали изменились
+  var pendingPrev = null;
+
+
   function run() {
     publishSelection();
     if (ctrl) ctrl.abort();
     ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var my = ++seq;
+    var sentPrev = pendingPrev;
+    pendingPrev = null;
     if (els.preview) els.preview.classList.add('is-loading');
     fetch(cfg.api, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: cfg.model, selection: sel }),
+      body: JSON.stringify({ model: cfg.model, selection: sel, prev: sentPrev }),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
@@ -114,6 +161,20 @@
     els.fail.style.display = 'none';
   }
 
+  // «Что изменилось»: после смены опции сервер сравнивает чертёж с прежним и называет изменившиеся детали
+  var changedTimer = null;
+  function showChanged(names) {
+    if (!els.changed) return;
+    clearTimeout(changedTimer);
+    els.changed.textContent = 'Что изменилось: ' + names.join(', ');
+    els.changed.style.display = '';
+    if (els.preview) {
+      els.preview.classList.add('is-flash');
+      setTimeout(function () { els.preview.classList.remove('is-flash'); }, 900);
+    }
+    changedTimer = setTimeout(function () { els.changed.style.display = 'none'; }, 6000);
+  }
+
   function apply(j) {
     form = j.form;
     if (startFigure === undefined) startFigure = form.figure;
@@ -128,6 +189,8 @@
       markBad(null);
       els.status.textContent = '';
       els.img.src = j.kind === 'svg' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(j.image) : j.image;
+      if (j.changed && j.changed.length) showChanged(j.changed);
+      syncMobileBar();
     }
     syncFigure();
     if (els.groupNote) {
@@ -496,10 +559,66 @@
     right.appendChild(els.img);
     right.appendChild(els.fail);
     right.appendChild(els.status);
+    // кнопка «во весь экран»: чертёж открывается поверх страницы, без обрезки по краям
+    var fsBtn = h('button', { type: 'button', class: 'sk-fs-btn', title: 'Во весь экран', 'aria-label': 'Во весь экран', text: '⛶' });
+    fsBtn.addEventListener('click', openFullscreen);
+    right.appendChild(fsBtn);
+    els.changed = h('div', { class: 'sk-cfg__changed', style: 'display:none' });
+    right.appendChild(els.changed);
     right.appendChild(h('div', { class: 'sk-cfg__note', text: 'Лекала строятся по вашим меркам: после оплаты вы получите файлы PDF (для печати на A4, A3, A0 и в натуральную величину) и DXF (в том числе в формате AAMA).' }));
     els.preview = right;
     twoCols(right, gal);
+    buildMobileBar();
     widen();
+  }
+
+  /* ---------- чертёж во весь экран ---------- */
+  function openFullscreen() {
+    if (!els.img || !els.img.src) return;
+    var box = h('div', { class: 'sk-fs', role: 'dialog', 'aria-label': 'Чертёж во весь экран' });
+    var im = h('img', { src: els.img.src, alt: 'Образец лекал' });
+    var close = h('button', { type: 'button', class: 'sk-fs__close', text: 'Закрыть ✕' });
+    box.appendChild(im);
+    box.appendChild(close);
+    document.body.appendChild(box);
+    document.body.classList.add('sk-fs-open');
+    function done() {
+      box.parentNode && box.parentNode.removeChild(box);
+      document.body.classList.remove('sk-fs-open');
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) { if (e.key === 'Escape') done(); }
+    close.addEventListener('click', done);
+    box.addEventListener('click', function (e) { if (e.target === box) done(); });
+    document.addEventListener('keydown', onKey);
+  }
+
+  /* ---------- телефон: чертёж уменьшается и закрепляется полоской сверху при прокрутке ---------- */
+  var mbar = null;
+  function buildMobileBar() {
+    if (mbar) return;
+    var bar = h('div', { class: 'sk-mbar', 'aria-hidden': 'true' });
+    var img = h('img', { alt: 'Образец лекал' });
+    var open = h('button', { type: 'button', class: 'sk-mbar__open', text: 'Развернуть' });
+    bar.appendChild(img);
+    bar.appendChild(open);
+    open.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (els.preview) window.scrollTo({ top: els.preview.getBoundingClientRect().top + window.pageYOffset - 8, behavior: 'smooth' });
+    });
+    document.body.appendChild(bar);
+    mbar = { bar: bar, img: img };
+    window.addEventListener('scroll', syncMobileBar, { passive: true });
+    window.addEventListener('resize', syncMobileBar);
+  }
+  function syncMobileBar() {
+    if (!mbar || !els.preview || !els.img) return;
+    var mobile = window.matchMedia('(max-width: 899px)').matches;
+    var r = els.preview.getBoundingClientRect();
+    var show = mobile && !!els.img.src && r.bottom < 4 && window.pageYOffset > 240;
+    mbar.bar.classList.toggle('is-on', show);
+    mbar.bar.setAttribute('aria-hidden', show ? 'false' : 'true');
+    if (mbar.img.getAttribute('src') !== els.img.src) mbar.img.setAttribute('src', els.img.src);
   }
 
   /* ---------- раскладка страницы: слева только чертёж, справа всё остальное ---------- */
@@ -523,6 +642,11 @@
       lc.appendChild(preview);
       root.style.width = ''; root.style.marginLeft = '';
       wideEl = outer;
+      // Тема держит карточку товара в <article class="… overflow-hidden">, а overflow у предка ломает
+      // position: sticky — чертёж уезжал вверх при прокрутке. Снимаем обрезку только у этой карточки.
+      var art = (root.closest && root.closest('article')) || (C.closest && C.closest('article'));
+      if (art) art.classList.add('sk-no-clip');
+      syncMobileBar();
     } catch (e) { /* раскладка не удалась — страница остаётся как есть */ }
   }
 
@@ -827,18 +951,19 @@
   }
 
   function syncOptions() {
-    // Показываем только опции, которые на этом варианте что-то меняют: «не влияет» покупателю не нужны.
-    // Набор получается динамическим: выбрал длину рукава — появилась обработка низа рукава, и наоборот.
-    var shown = (form.options || []).filter(function (o) { return o.usable !== false; });
+    // Ничего не прячем: опции, которые на текущем варианте не влияют на чертёж,
+    // уходят в свёрнутый блок «Ещё варианты» — покупатель видит, что они есть.
+    // Служебные опции (с пометкой «Служебная» в подсказке) покупателю не показываем.
+    var all = (form.options || []).filter(function (o) { return !(o.hint && /^Служебная/.test(o.hint)); });
+    var on = all.filter(function (o) { return o.usable !== false; });
+    var offOpts = all.filter(function (o) { return o.usable === false; });
     // подпись без значения: ввод в поле не должен пересобирать блок и отбирать фокус
-    var sig = JSON.stringify(shown.map(function (o) {
-      return [o.name, o.title, o.values ? o.values.map(function (v) { return [v.value, v.label]; }) : null, o.hint || ''];
-    }));
+    var sig = JSON.stringify([on.map(optionSig), offOpts.map(optionSig)]);
     if (sig === optionsSig) { updateOptionValues(); return; }
     optionsSig = sig;
     els.options.textContent = '';
     els.optCtl = {};
-    if (!shown.length) return;
+    if (!all.length) return;
     els.options.appendChild(h('h3', { text: 'Опции' }));
     // рисунки значений: если у выбранного элемента рисунок зависит от опции, значения выбираются по картинкам
     var picOpt = {};
@@ -846,64 +971,104 @@
       var es = (cfg.elementSketches || {})[e.kind] && cfg.elementSketches[e.kind][e.selected];
       if (es && es.variantOption && es.variants) picOpt[es.variantOption] = es.variants;
     });
-    shown.forEach(function (o) {
-      els.options.appendChild(h('label', { text: o.title }));
-      if (picOpt[o.name]) {
-        var vars = picOpt[o.name], row = h('div', { class: 'sk-pics' }), btns = {};
-        Object.keys(vars).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (k) {
-          var active = String(o.value) === k;
-          var label = k;
-          (o.values || []).forEach(function (v) { if (String(v.value) === k) label = v.label; });
-          var b = h('button', { type: 'button', title: label, 'aria-pressed': active ? 'true' : 'false' });
-          b.style.cssText = 'margin:0 4px 4px 0;padding:2px;border:2px solid ' + (active ? '#0b7a62' : '#c7d6cd') + ';background:#fff;border-radius:4px;cursor:pointer;text-align:center;font-size:11px;vertical-align:top';
-          var im = h('img', { src: vars[k].src, alt: label });
-          im.style.cssText = 'display:block;height:64px;width:auto;max-width:90px;object-fit:contain';
-          b.appendChild(im); b.appendChild(document.createTextNode(label));
-          b.addEventListener('click', function () { sel.options[o.name] = Number(k); request(true); });
-          row.appendChild(b);
-          btns[k] = b;
-        });
-        els.optCtl[o.name] = { kind: 'pics', btns: btns };
-        els.options.appendChild(row);
-      } else if (o.values) {
-        var s = h('select', {});
-        o.values.forEach(function (v) { s.appendChild(h('option', { value: String(v.value), text: v.label })); });
-        s.value = String(o.value);
-        s.addEventListener('change', function () { sel.options[o.name] = Number(s.value); request(true); });
-        els.optCtl[o.name] = { kind: 'select', el: s };
-        els.options.appendChild(s);
-      } else {
-        var inp = h('input', { type: 'text', inputmode: 'decimal', value: fmt(o.value) });
-        inp.addEventListener('input', function () { var v = parse(inp.value); if (v !== null) { sel.options[o.name] = v; request(); } });
-        inp.addEventListener('blur', function () {
-          var cur = (form.options || []).filter(function (x) { return x.name === o.name; })[0];
-          if (cur && cur.value !== undefined && cur.value !== null) inp.value = fmt(cur.value);
-        });
-        els.optCtl[o.name] = { kind: 'input', el: inp };
-        els.options.appendChild(inp);
-        if (o.hint) els.options.appendChild(h('div', { class: 'sk-hint', text: o.hint }));
-      }
+
+    function addGroup(title, items, open) {
+      var det = h('details', { class: 'sk-optgrp' });
+      if (open) det.setAttribute('open', 'open');
+      var sum = h('summary', {});
+      sum.appendChild(h('span', { class: 'sk-optgrp__name', text: title }));
+      sum.appendChild(h('span', { class: 'sk-optgrp__count', text: String(items.length) }));
+      det.appendChild(sum);
+      var body = h('div', { class: 'sk-optgrp__body' });
+      items.forEach(function (o) { body.appendChild(optionRow(o, picOpt)); });
+      det.appendChild(body);
+      els.options.appendChild(det);
+    }
+
+    var used = {};
+    OPTION_GROUPS.forEach(function (g) {
+      var items = [];
+      g.names.forEach(function (n) { on.forEach(function (o) { if (o.name === n) items.push(o); }); });
+      if (!items.length) return;
+      items.forEach(function (o) { used[o.name] = true; });
+      addGroup(g.title, items, true);
     });
+    var rest = on.filter(function (o) { return !used[o.name]; });
+    if (rest.length) addGroup('Другие настройки', rest, true);
+    if (offOpts.length) addGroup('Ещё варианты — сейчас не влияют на чертёж', offOpts, false);
     updateOptionValues();
   }
 
-  // Обновляет значения уже нарисованных опций, не трогая поле, в котором сейчас курсор
+  // Одна опция: подпись, пояснение, поле и (если нужно) пометка «не влияет»
+  function optionRow(o, picOpt) {
+    var row = h('div', { class: 'sk-opt' + (o.usable === false ? ' sk-opt--off' : '') });
+    var head = h('div', { class: 'sk-opt__head' });
+    head.appendChild(h('label', { class: 'sk-opt__label', text: o.title }));
+    if (o.usable === false) head.appendChild(h('span', { class: 'sk-opt__badge', text: 'не влияет' }));
+    row.appendChild(head);
+    var desc = OPTION_HINTS[o.name];
+    if (desc) row.appendChild(h('div', { class: 'sk-opt__desc', text: desc }));
+
+    if (picOpt && picOpt[o.name]) {
+      var vars = picOpt[o.name], pics = h('div', { class: 'sk-pics' }), btns = {};
+      Object.keys(vars).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (k) {
+        var active = String(o.value) === k;
+        var label = valueLabel({ value: k, label: k });
+        (o.values || []).forEach(function (v) { if (String(v.value) === k) label = valueLabel(v); });
+        var b = h('button', { type: 'button', class: 'sk-pic', title: label, 'aria-pressed': active ? 'true' : 'false' });
+        var im = h('img', { src: vars[k].src, alt: label, class: 'sk-pic__img' });
+        b.appendChild(im);
+        b.appendChild(h('span', { text: label }));
+        b.addEventListener('click', function () { pendingPrev = JSON.parse(JSON.stringify(sel)); sel.options[o.name] = Number(k); request(true); });
+        pics.appendChild(b);
+        btns[k] = b;
+      });
+      els.optCtl[o.name] = { kind: 'pics', btns: btns };
+      row.appendChild(pics);
+    } else if (o.values) {
+      var s = h('select', { class: 'sk-opt__select' });
+      o.values.forEach(function (v) { s.appendChild(h('option', { value: String(v.value), text: valueLabel(v) })); });
+      s.value = String(o.value);
+      s.addEventListener('change', function () {
+        pendingPrev = JSON.parse(JSON.stringify(sel));
+        sel.options[o.name] = Number(s.value);
+        request(true);
+      });
+      els.optCtl[o.name] = { kind: 'select', el: s };
+      row.appendChild(s);
+    } else {
+      var inp = h('input', { type: 'text', inputmode: 'decimal', class: 'sk-opt__input', value: fmt(o.value) });
+      inp.addEventListener('input', function () {
+        var v = parse(inp.value);
+        if (v === null) return;
+        if (!pendingPrev) pendingPrev = JSON.parse(JSON.stringify(sel));
+        sel.options[o.name] = v;
+        request();
+      });
+      inp.addEventListener('blur', function () {
+        var cur = (form.options || []).filter(function (x) { return x.name === o.name; })[0];
+        if (cur && cur.value !== undefined && cur.value !== null) inp.value = fmt(cur.value);
+      });
+      els.optCtl[o.name] = { kind: 'input', el: inp };
+      row.appendChild(inp);
+      if (o.hint) row.appendChild(h('div', { class: 'sk-hint', text: o.hint }));
+    }
+    return row;
+  }
+
+  // Обновляет значения уже нарисованных опций, не трогая поле, в котором сейчас курсор.
+  // Поля не блокируем: даже если сейчас опция ни на что не влияет, покупатель может её выбрать.
   function updateOptionValues() {
     (form.options || []).forEach(function (o) {
       var c = els.optCtl && els.optCtl[o.name];
       if (!c) return;
-      var off = o.usable === false;
       if (c.kind === 'select') {
-        c.el.disabled = off;
-        c.el.style.opacity = off ? '0.45' : '';
-        c.el.title = off ? 'на этот вариант не влияет' : '';
+        c.el.title = o.usable === false ? 'на этот вариант сейчас не влияет' : '';
         if (document.activeElement !== c.el && String(c.el.value) !== String(o.value)) c.el.value = String(o.value);
         return;
       }
       if (c.kind === 'input') {
-        c.el.disabled = off;
-        c.el.style.opacity = off ? '0.45' : '';
-        c.el.title = off ? 'на этот вариант не влияет' : '';
+        c.el.title = o.usable === false ? 'на этот вариант сейчас не влияет' : '';
         if (document.activeElement !== c.el) {
           var t = fmt(o.value);
           if (c.el.value !== t) c.el.value = t;
@@ -911,11 +1076,9 @@
         return;
       }
       Object.keys(c.btns).forEach(function (k) {
-        var on = String(o.value) === k;
-        c.btns[k].disabled = off;
-        c.btns[k].style.opacity = off ? '0.45' : '';
-        c.btns[k].setAttribute('aria-pressed', on ? 'true' : 'false');
-        c.btns[k].style.borderColor = on ? '#0b7a62' : '#c7d6cd';
+        var isOn = String(o.value) === k;
+        c.btns[k].setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        c.btns[k].classList.toggle('is-active', isOn);
       });
     });
   }

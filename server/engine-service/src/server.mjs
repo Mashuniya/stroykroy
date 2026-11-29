@@ -176,9 +176,12 @@ http.createServer((req, res) => {
     }
     try {
       const t0 = Date.now();
-      const r = previewSvg(model, body.selection && typeof body.selection === "object" ? body.selection : {});
+      const r = previewSvg(model, body.selection && typeof body.selection === "object" ? body.selection : {}, {
+        prev: body.prev && typeof body.prev === "object" ? body.prev : null,
+      });
       // Покупателю — спокойное сообщение без подробностей (в тексте ошибки бывают имена из построения); подробности уходят на почту владельцу
       const out = { title: r.describe.title, form: r.describe, error: r.error ? "build_failed" : null };
+      if (r.changed) out.changed = r.changed;
       if (r.problem) out.problem = r.problem;
       if (r.error) reportError(body.model, model, r.error, r.debug, req);
       if (r.svg) Object.assign(out, toImage(r.svg, 1000));

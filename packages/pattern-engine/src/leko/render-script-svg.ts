@@ -24,6 +24,8 @@ export interface RenderScriptOptions {
   ghost?: { pieces: Piece[]; transforms?: Record<string, PieceTransform> };
   /** Линейка: две точки (в координатах чертежа); рисуется отрезок с длиной и углом наклона. */
   ruler?: { a: Point; b?: Point };
+  /** Подпись припуска у одного среза, например «припуск 1 см». Если не задана — подписи нет. */
+  allowanceLabel?: string | null;
   /** Дополнительное поле вокруг чертежа, px — чтобы деталь можно было унести за пределы исходного чертежа. */
   margin?: number;
 }
@@ -76,7 +78,28 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
   const showLabels = opts.showLabels ?? true;
   const showPoints = opts.showPoints ?? true;
 
-  const allPts = collectPoints(variables, [...(opts.pieces ?? []), ...(opts.ghost?.pieces ?? [])]);
+  // Границы считаем по деталям уже с их поворотом/смещением: иначе повёрнутая деталь выходит
+  // за viewBox и её срезает. Тот же поворот потом применяется к рисунку через transform.
+  const allPts = collectPoints(variables, []);
+  const addPlacedPoints = (list: Piece[], transforms?: Record<string, PieceTransform>) => {
+    const ks = pieceKeys(list);
+    list.forEach((pc, i) => {
+      const xf = transforms?.[ks[i]];
+      const at = (p: Point): Point => {
+        if (!xf || (xf.dx === 0 && xf.dy === 0 && xf.angle === 0)) return p;
+        const a = (xf.angle * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+        const dx = p.x - pc.center.x, dy = p.y - pc.center.y;
+        return { x: pc.center.x + dx * cos - dy * sin + xf.dx, y: pc.center.y + dx * sin + dy * cos + xf.dy };
+      };
+      allPts.push(...pc.outline.points.map(at));
+      if (pc.allowance) allPts.push(...pc.allowance.points.map(at));
+      for (const ln of pc.inner) allPts.push(...ln.points.map(at));
+      for (const nt of pc.notches) allPts.push(...nt.points.map(at));
+      if (pc.grain) allPts.push(at(pc.grain.p1), at(pc.grain.p2));
+    });
+  };
+  addPlacedPoints(opts.pieces ?? [], opts.pieceTransforms);
+  addPlacedPoints(opts.ghost?.pieces ?? [], opts.ghost?.transforms);
 
   if (allPts.length === 0) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${baseW}" height="${baseH}"><text x="20" y="30" font-family="sans-serif" font-size="13">Нет точек для отображения — объявите хотя бы одну переменную-точку.</text></svg>`;
@@ -159,6 +182,9 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
   const pieceList: Piece[] = [...(opts.pieces ?? [])];
   for (const v of Object.values(variables)) if (isPiece(v) && !pieceList.includes(v)) pieceList.push(v);
   const keys = pieceKeys(pieceList);
+  // Припуск на шов — контрастный пунктир без прозрачности: его должно быть видно издалека
+  const ALLOWANCE_COLOR = "#c2410c";
+  const allowanceLabelAt: { x: number; y: number }[] = [];
   const drawPiece = (pc: Piece, index: number) => {
     const varName = Object.entries(variables).find(([, v]) => v === pc)?.[0];
     const name = varName ?? pc.name.replace(/[^\wА-Яа-яЁё]/g, "_");
@@ -168,7 +194,30 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
     const tr = xf && (xf.dx !== 0 || xf.dy !== 0 || xf.angle !== 0)
       ? ` transform="translate(${(xf.dx * scale).toFixed(2)} ${(xf.dy * scale).toFixed(2)}) rotate(${xf.angle.toFixed(3)} ${hx.toFixed(2)} ${hy.toFixed(2)})"` : "";
     parts.push(`<g data-var="${name}" class="sv-item sv-piece"${tr} style="cursor:pointer">`);
-    if (pc.allowance && opts.showAllowance !== false) parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="${col}" stroke-width="1" stroke-dasharray="5 3" opacity="0.75" pointer-events="none"/>`);
+    if (pc.allowance && opts.showAllowance !== false) {
+      parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="${ALLOWANCE_COLOR}" stroke-width="1.8" stroke-dasharray="6 4" stroke-linecap="round" pointer-events="none"/>`);
+      // подпись ставим у самого длинного среза одного из припусков, снаружи контура
+      if (opts.allowanceLabel && !allowanceLabelAt.length) {
+        const pts = pc.allowance.points;
+        let bi = 0, bl = -1;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          const l = Math.hypot(b.x - a.x, b.y - a.y);
+          if (l > bl) { bl = l; bi = i; }
+        }
+        if (bl > 0.5) {
+          const a = pts[bi], b = pts[(bi + 1) % pts.length];
+          const [mx, my] = toSvg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+          const nx = mx - hx, ny = my - hy, nl = Math.hypot(nx, ny) || 1;
+          const px = mx + (nx / nl) * 20, py = my + (ny / nl) * 20;
+          if (xf) {
+            const ang = (xf.angle * Math.PI) / 180, cos = Math.cos(ang), sin = Math.sin(ang);
+            const dx = px - hx, dy = py - hy;
+            allowanceLabelAt.push({ x: hx + dx * cos - dy * sin + xf.dx * scale, y: hy + dx * sin + dy * cos + xf.dy * scale });
+          } else allowanceLabelAt.push({ x: px, y: py });
+        }
+      }
+    }
     for (const ln of pc.inner) parts.push(`<path d="${pathOf(ln.points)}" fill="none" stroke="${col}" stroke-width="1" pointer-events="none"/>`);
     for (const ip of pc.innerPoints) { const [x, y] = toSvg(ip); parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.6" fill="${col}" pointer-events="none"/>`); }
     for (const nt of pc.notches) parts.push(`<path d="${pathOf(nt.points)}" fill="none" stroke="${col}" stroke-width="1.8" pointer-events="none"/>`);
@@ -211,6 +260,12 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
     else if (isPolyline(v)) drawPolyline(v.points, name);
   }
   pieceList.forEach((pc, i) => drawPiece(pc, i));
+  // подпись припуска — поверх деталей, но под точками и ручками, с белой обводкой для читаемости
+  const labelAt = allowanceLabelAt[0];
+  if (opts.allowanceLabel && labelAt) {
+    const t = opts.allowanceLabel.replace(/[<>&]/g, "");
+    parts.push(`<text x="${labelAt.x.toFixed(1)}" y="${labelAt.y.toFixed(1)}" font-size="12.5" font-family="sans-serif" font-weight="bold" fill="${ALLOWANCE_COLOR}" stroke="#fff" stroke-width="3.5" paint-order="stroke" pointer-events="none">${t}</text>`);
+  }
   for (const [name, v] of Object.entries(variables)) {
     if (isPoint(v) && (showPoints === true || (showPoints === "contour" && isMainPoint(v)))) drawPoint(v, name);
   }

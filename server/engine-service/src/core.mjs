@@ -17,6 +17,19 @@ const NONE_TEXT = { sleeve: "без рукава", collar: "без воротн�
 
 export const WATERMARK = "СтройКрой · образец";
 
+/** Водяной знак образца: крупный текст по диагонали редкой сеткой, полупрозрачный, рисуется ПОД деталями. */
+function watermarkLayer(w, h, text) {
+  const stepX = 280, stepY = 200, angle = -30;
+  const items = [];
+  for (let y = -h * 0.5; y < h + stepY; y += stepY) {
+    for (let x = -h * 0.5; x < w + h * 0.5; x += stepX) {
+      const nx = x.toFixed(0), ny = y.toFixed(0);
+      items.push(`<text x="${nx}" y="${ny}" font-family="DejaVu Sans, sans-serif" font-size="28" fill="#b0303a" fill-opacity="0.12" transform="rotate(${angle} ${nx} ${ny})">${esc(text)}</text>`);
+    }
+  }
+  return `<g class="sk-wm" pointer-events="none">${items.join("")}</g>`;
+}
+
 /** Модель из файла каталога → список построений для движка. */
 export function buildList(model) {
   const base = {
@@ -285,6 +298,12 @@ function relevantOptionNames(r, list) {
   return keep;
 }
 
+/** Отпечаток геометрии одной детали (в координатах построения) — по нему видно, что изменилось. */
+function pieceGeometrySig(p) {
+  const pts = (pl) => (pl?.points ?? []).map((q) => q.x.toFixed(2) + "," + q.y.toFixed(2)).join(" ");
+  return [p.name, pts(p.outline), pts(p.allowance), (p.inner ?? []).map(pts).join("|")].join(";");
+}
+
 /** Всё, что нужно нарисовать форму: типовые размеры, поля, опции, выбор элементов, текущие значения. */
 export function describe(model, sel = {}, resolved = null) {
   const r = resolved ?? resolve(model, sel);
@@ -533,7 +552,7 @@ export function buildFiles(model, sel = {}, { title = "", stamp = "" } = {}) {
   };
 }
 
-export function previewSvg(model, sel = {}) {
+export function previewSvg(model, sel = {}, { prev = null } = {}) {
   const r = resolve(model, sel);
   const form = () => describe(model, sel, r);
   const failures = [];
@@ -543,24 +562,36 @@ export function previewSvg(model, sel = {}) {
   if (failures.length || !raw.length) {
     return { error: failures.length ? failures.join("\n") : "Построение не дало ни одной детали", problem: diagnose(model, sel, r), svg: null, describe: form(), debug: debugInfo(r, sel, model) };
   }
+  // «Что изменилось»: сравниваем геометрию деталей с прежним выбором (по координатам построения, без раскладки)
+  let changed = null;
+  if (prev && typeof prev === "object") {
+    try {
+      const r0 = resolve(model, prev);
+      const curKeys = leko.pieceKeys(raw), pvKeys = leko.pieceKeys(r0.ch.pieces);
+      const pvSig = new Map(r0.ch.pieces.map((p, i) => [pvKeys[i], pieceGeometrySig(p)]));
+      changed = [];
+      raw.forEach((p, i) => { if (pvSig.get(curKeys[i]) !== pieceGeometrySig(p)) changed.push(p.name); });
+    } catch { changed = null; }
+  }
   // детали раскладываем рядом, без наложений (в студии они лежат «как на чертеже»)
   const pieces = previewLayout(raw);
-  const scale = leko.autoFitScale({}, { pieces, width: 1000, height: 800, padding: 30 });
+  const PAD = 24; // поля вокруг чертежа, px
+  const scale = leko.autoFitScale({}, { pieces, width: 1000, height: 800, padding: PAD });
   // детали в образце повёрнуты по долевой — как в файлах для покупателя
   const keys = leko.pieceKeys(pieces);
   const pieceTransforms = Object.fromEntries(pieces.map((p, i) => [keys[i], { dx: 0, dy: 0, angle: leko.grainTurn(p) }]));
+  const seamRu = String(Math.round((r.seam ?? 0) * 10) / 10).replace(".", ",");
   let svg = leko.renderScriptSvg({}, {
-    pieces, pieceTransforms, scale, showLabels: false, showPoints: false, showAllowance: r.withAllowance, margin: 0, padding: 30, width: 1, height: 1, // рамка по размеру деталей, а не фиксированная
+    pieces, pieceTransforms, scale, showLabels: false, showPoints: false, showAllowance: r.withAllowance, margin: 0, padding: PAD, width: 1, height: 1, // рамка по размеру деталей, а не фиксированная
+    allowanceLabel: r.withAllowance && r.seam > 0 ? `припуск ${seamRu} см` : null,
   });
   svg = svg.replace(/ data-var="[^"]*"/g, "").replace(/ class="sv-item"/g, "").replace(/ style="cursor:pointer"/g, "")
     .replace(/<circle [^>]*\br="(?:14|7)"[^>]*\/>/g, ""); // ручки перетаскивания деталей из студии
   const m = svg.match(/viewBox="0 0 (\d+) (\d+)"/);
   const w = m ? +m[1] : 1000, h = m ? +m[2] : 800;
-  const wm = `<defs><pattern id="skwm" width="260" height="170" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">`
-    + `<text x="8" y="90" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#b0303a" fill-opacity="0.42">${esc(WATERMARK)}</text></pattern></defs>`
-    + `<rect x="0" y="0" width="${w}" height="${h}" fill="url(#skwm)" pointer-events="none"/>`;
-  svg = svg.replace("</svg>", wm + "</svg>");
-  return { error: null, svg, width: w, height: h, describe: form() };
+  // водяной знак — первым слоем внутри svg, чтобы оказаться под контурами деталей
+  svg = svg.replace(/^(<svg[^>]*>)/, `$1${watermarkLayer(w, h, WATERMARK)}`);
+  return { error: null, svg, width: w, height: h, changed, describe: form() };
 }
 
 
