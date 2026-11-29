@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -8,7 +8,7 @@ import { OPTION_BLOCKS, blockOf, optionRank } from "./optionBlocks";
 import { writeXlsx, readXlsx } from "./xlsxLite";
 import { buildOrderSheets, parseOrderSheets, findByCode } from "./order";
 import type { OrderIn, OrderOut } from "./order";
-import { loadModels, saveModels, nextModelCode, snapshotToOrderIn, modelForSite, snapshotToParamText } from "./models";
+import { loadModels, saveModels, nextModelCode, snapshotToOrderIn, snapshotToParamText } from "./models";
 import type { SavedModel } from "./models";
 import { ModelsPage } from "./ModelsPage";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -990,18 +990,66 @@ export default function App() {
       };
       return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null };
     });
-    const pubModels = models.filter((m) => m.publish).map(modelForSite);
+    // Сохранённые модели: та же структура, что у изделий, плюс снимок настроек (размер, опции, прибавки).
+    // Сайт создаёт из них товар, а движок применяет настройки как значения по умолчанию.
+    const roleKind = new Map(ELEMENT_ROLES.map((r) => [r.title, r.kind]));
+    const modelProducts = models.map((m) => {
+      const base = constructions.find((c) => (c.kind ?? "base") === "base" && c.name === m.baseCode);
+      if (!base) return null;
+      const elements: Record<string, { id: string; name: string; script: string; photos: string[]; sketch: unknown }[]> = {};
+      for (const r of ELEMENT_ROLES) {
+        const list = allowedElements(constructions, base, r.kind);
+        if (list.length) elements[r.kind] = list.map((e) => ({ id: e.id, name: e.name, script: e.script, photos: e.photos ?? [], sketch: e.sketch ?? null }));
+      }
+      const links = linksOf(constructions, base).map((l) => ({ ...l, script: constructions.find((c) => c.id === l.element)?.script }));
+      const attached: Record<string, string> = {};
+      for (const r of m.snapshot.roles) {
+        const kind = roleKind.get(r.title);
+        if (!kind || !r.code) continue;
+        const el = allowedElements(constructions, base, kind).find((e) => e.name === r.code || e.id === r.code);
+        if (el) attached[kind] = el.id;
+      }
+      const sh = base.shop ?? {};
+      const o = m.snapshot;
+      return {
+        model: true,
+        links, id: m.code, name: base.name, mode: "constructor" as const,
+        section: base.section ?? "Женская одежда", category: base.category ?? "",
+        script: base.script, shownOptions: base.shownOptions ?? null, elements,
+        requiredElements: base.required ?? {}, defaultElements: attached,
+        shop: {
+          forSale: m.publish,
+          title: (m.title ?? "").trim() || (sh.title ?? "").trim() || m.code,
+          description: sh.description ?? "",
+          price: sh.price ?? null,
+          currency: "RUB",
+          photos: sh.photos ?? [],
+        },
+        sketch: base.sketch ?? null,
+        defaults: {
+          figure: o.figureId || null,
+          height: o.height, bust: o.bust,
+          seam: o.seamOn ? o.seam : 0,
+          options: Object.fromEntries(o.options.map((x) => [x.code, x.value])),
+          eases: Object.fromEntries(o.eases.filter((e) => !/^ease_/.test(e.code)).map((e) => [e.code, e.value])),
+          easeValues: Object.fromEntries(o.eases.filter((e) => /^ease_/.test(e.code)).map((e) => [e.code, e.value])),
+          allowanceValues: Object.fromEntries(o.allowances.map((a) => [a.code, a.value])),
+          measurements: Object.fromEntries(o.measures.map((x) => [x.code, x.value])),
+        },
+      };
+    }).filter((p): p is NonNullable<typeof p> => !!p);
+    const pubModels = modelProducts.filter((p) => p.shop.forSale);
     if (products.length === 0 && pubModels.length === 0) { window.alert("В каталог попадают модели, у которых указана категория (блок «В каталоге» на вкладке «Скрипт»), и сохранённые модели с галочкой «В каталог на сайте»."); return; }
     // Модели, выставленные в магазин, но без цены или описания: файл всё равно сохраняем, но предупреждаем
-    const incomplete = products.filter((p) => p.shop.forSale && (!p.shop.price || !p.shop.description.trim() || p.shop.photos.length === 0));
-    const blob = new Blob([JSON.stringify({ format: "stroykroy-catalog", version: 4, exportedAt: new Date().toISOString(), products, models: pubModels }, null, 1)], { type: "application/json" });
+    const incomplete = [...products, ...pubModels].filter((p) => p.shop.forSale && (!p.shop.price || !p.shop.description.trim() || p.shop.photos.length === 0));
+    const blob = new Blob([JSON.stringify({ format: "stroykroy-catalog", version: 4, exportedAt: new Date().toISOString(), products, models: modelProducts }, null, 1)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = "stroykroy-catalog.json";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     const notSale = products.filter((p) => !p.shop.forSale);
-    setModalText(`Файл каталога: изделий ${products.length}, сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.code).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : ""));
+    setModalText(`Файл каталога: изделий ${products.length}, сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.id).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : ""));
   }
   // Опции для правой полоски: свои + опции подключённых элементов (у каждой группы свой владелец — id построения)
   const optionGroups = useMemo(() => {
@@ -1355,7 +1403,7 @@ export default function App() {
   }, [scriptResult, chain]);
   const scriptSvg = useMemo(
     () => leko.renderScriptSvg(drawVars, {
-      showLabels: namesOn, scale: baseScale * zoom, pieces: scriptResult.pieces,
+      showLabels: namesOn, showPieceNames: namesOn, scale: baseScale * zoom, pieces: scriptResult.pieces,
       pieceTransforms: xfNow, activePiece: grab?.key ?? null, margin: hasPieces ? FIELD : 0, showAllowance: allowanceOn,
       showPoints: userView ? "contour" : true, highlights,
       ghost: ghost && ghostOn ? { pieces: ghost.pieces, transforms: ghost.xf } : undefined, ruler: ruler ?? undefined,
@@ -3150,3 +3198,5 @@ export default function App() {
     </div>
   );
 }
+
+

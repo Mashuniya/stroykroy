@@ -123,6 +123,22 @@ function shownKeys(script, probeRun) {
 
 /** Применяет выбор покупателя; всё, что не проходит проверку, молча заменяется значением по умолчанию. */
 function resolve(model, sel = {}) {
+  // Модель, сохранённая в мастерской, несёт свои настройки (размер, опции, прибавки, припуски).
+  // Они — значения по умолчанию: покупатель может их изменить, но страница открывается как сохранено.
+  const dflt = model.defaults && typeof model.defaults === "object" ? model.defaults : null;
+  if (dflt) {
+    const merged = { ...sel };
+    if (merged.figure == null && dflt.figure) merged.figure = dflt.figure;
+    if (merged.height == null && dflt.height != null) merged.height = dflt.height;
+    if (merged.bust == null && dflt.bust != null) merged.bust = dflt.bust;
+    if (merged.seam == null && dflt.seam != null) merged.seam = dflt.seam;
+    merged.measurements = { ...(dflt.measurements || {}), ...(merged.measurements || {}) };
+    merged.options = { ...(dflt.options || {}), ...(merged.options || {}) };
+    merged.eases = { ...(dflt.eases || {}), ...(merged.eases || {}) };
+    merged.easeValues = { ...(dflt.easeValues || {}), ...(merged.easeValues || {}) };
+    merged.allowanceValues = { ...(dflt.allowanceValues || {}), ...(merged.allowanceValues || {}) };
+    sel = merged;
+  }
   const list = buildList(model);
   const base = list[0];
 

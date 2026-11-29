@@ -23,7 +23,8 @@ class CatalogImporter {
     $stores = \Drupal::entityTypeManager()->getStorage('commerce_store')->loadMultiple();
     $storeIds = array_keys($stores);
 
-    foreach (($data['products'] ?? []) as $p) {
+    // Товар из сохранённой модели: та же структура, плюс снимок настроек (размер, опции, прибавки)
+    foreach (array_merge((array) ($data['products'] ?? []), (array) ($data['models'] ?? [])) as $p) {
       $cid = (string) ($p['id'] ?? '');
       $shop = $p['shop'] ?? [];
       $title = trim((string) ($shop['title'] ?? '')) ?: (string) ($p['name'] ?? $cid);
@@ -64,7 +65,9 @@ class CatalogImporter {
 
       $body = ['value' => (string) ($shop['description'] ?? ''), 'format' => $this->textFormat()];
       $photos = $this->photos($cid, $title, (array) ($shop['photos'] ?? []));
-      $sku = $this->article((string) ($p['name'] ?? $cid));
+      // Артикул: у изделия — код основы (ЖПЛ10001), у сохранённой модели — её код с номером (ЖПЛ10001_00001),
+      // иначе у модели и основы совпал бы SKU.
+      $sku = $this->article(!empty($p['model']) ? $cid : (string) ($p['name'] ?? $cid));
       $money = new Price(number_format($price, 2, '.', ''), 'RUB');
 
       if ($product) {
@@ -202,6 +205,8 @@ class CatalogImporter {
       'links' => $p['links'] ?? [],
       'requiredElements' => $p['requiredElements'] ?? new \stdClass(),
       'defaultElements' => $p['defaultElements'] ?? new \stdClass(),
+      // Настройки сохранённой модели: движок применит их как значения по умолчанию
+      'defaults' => $p['defaults'] ?? new \stdClass(),
       'shop' => ['title' => (string) (($p['shop']['title'] ?? '') ?: ($p['name'] ?? ''))],
     ];
     $tmp = $dir . '/.' . $cid . '.tmp';
