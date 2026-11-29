@@ -36,13 +36,11 @@ let resvg = null;
 try { resvg = (await import("@resvg/resvg-js")).Resvg; } catch { /* нет растеризатора — отдаём SVG */ }
 
 const cache = new Map(); // id → { mtime, model }
-// Картинки вариантов опции кешируем: построение всех значений дорогое, а меняется только выбор
-const variantCache = new Map();
-function omitOption(options, name) {
-  if (!options || typeof options !== "object") return {};
-  const out = { ...options };
-  delete out[name];
-  return out;
+// Картинки вариантов опции строятся долго: лежат файлами на диске (см. scripts/thumbs.mjs)
+const THUMBS_DIR = process.env.SK_THUMBS_DIR ?? "/var/lib/stroykroy/thumbs";
+function thumbsPath(modelId, option, piece, part) {
+  const safe = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_");
+  return path.join(THUMBS_DIR, `${safe(modelId)}__${safe(option)}__${safe(piece)}__${safe(part)}.json`);
 }
 function loadModel(id) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id) || id.includes("..")) return null;
