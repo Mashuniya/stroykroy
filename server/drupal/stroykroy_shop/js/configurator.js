@@ -1106,17 +1106,21 @@
   /* ---------- широкая раскладка: чертёж слева, форма справа ----------
      Тема сайта держит содержимое товара в узкой колонке со смещением. Растягиваем блок конфигуратора
      до ширины окна (не больше 1100 px) и центрируем по окну, чтобы слева не оставалось пустое место. */
-  /* Прилипание с учётом админ-панели: у администратора сверху фиксированная полоса, и без поправки
-     верх чертежа при прокрутке уходит под неё. */
+  /* Прилипание с учётом верхних панелей: у администратора сверху фиксированные полосы
+     (панель Drupal и полоса Gin с вкладкой «Редактировать»), и без поправки верх чертежа уходит под них.
+     Считаем низ самой нижней из верхних полос. */
   var stickyTopSet = -1;
   function updateStickyTop() {
-    var bar = document.getElementById('toolbar-bar');
-    var h = 0;
-    if (bar) {
+    var bottom = 0;
+    var bars = document.querySelectorAll('.gin-secondary-toolbar, #toolbar-administration, #toolbar-bar');
+    Array.prototype.forEach.call(bars, function (bar) {
       var cs = getComputedStyle(bar), r = bar.getBoundingClientRect();
-      if (cs.position === 'fixed' && r.width > window.innerWidth * 0.8) h = Math.round(r.height);
-    }
-    var v = 12 + h;
+      if (cs.position !== 'fixed' || r.height <= 0 || r.height > 200) return;
+      if (r.width < window.innerWidth * 0.8) return; // вертикальная панель слева — не верхняя
+      if (r.top > 4) return; // полоса не прижата к верху
+      if (r.bottom > bottom) bottom = r.bottom;
+    });
+    var v = 12 + Math.round(bottom);
     if (v !== stickyTopSet) { stickyTopSet = v; wideEl.style.setProperty('--sk-sticky-top', v + 'px'); }
   }
   window.addEventListener('scroll', updateStickyTop, { passive: true });
