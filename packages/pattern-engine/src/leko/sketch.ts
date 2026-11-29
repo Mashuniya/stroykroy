@@ -592,27 +592,53 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
   const k = Math.min((W - 2 * pad) / Math.max(1e-6, 2 * maxHalf), (H - 2 * pad) / Math.max(1e-6, refL + 2));
   const ox = W / 2, oy = pad;
   const P = (x: number, y: number): string => (x * k + ox).toFixed(1) + " " + (y * k + oy).toFixed(1);
+  const unit = (a: SketchPoint): SketchPoint => { const l = Math.hypot(a.x, a.y) || 1; return { x: a.x / l, y: a.y / l }; };
+  const len = (a: SketchPoint, b: SketchPoint): number => Math.hypot(b.x - a.x, b.y - a.y);
+  /** Плавная кривая через точки (Catmull-Rom → Безье) без углов; направления на концах задаются. */
+  const catmull = (pts: SketchPoint[], startDir: SketchPoint, endDir: SketchPoint): string => {
+    const n = pts.length;
+    const pre = { x: pts[0].x - startDir.x * len(pts[0], pts[1]) / 3, y: pts[0].y - startDir.y * len(pts[0], pts[1]) / 3 };
+    const post = { x: pts[n - 1].x + endDir.x * len(pts[n - 2], pts[n - 1]) / 3, y: pts[n - 1].y + endDir.y * len(pts[n - 2], pts[n - 1]) / 3 };
+    const ext = [pre, ...pts, post];
+    let out = "";
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = ext[i], p1 = ext[i + 1], p2 = ext[i + 2], p3 = ext[i + 3];
+      const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+      const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+      out += ` C ${P(c1.x, c1.y)} ${P(c2.x, c2.y)} ${P(p2.x, p2.y)}`;
+    }
+    return out;
+  };
   const path = (kind: "front" | "back"): string => {
     const d = kind === "front" ? m.neckFront : m.neckBack;
     const L = m.L;
     const a1 = m.yTip + 0.35 * (m.yBust - m.yTip), a2 = m.yTip + 0.70 * (m.yBust - m.yTip);
     const b1 = m.yTip + 0.25 * (m.yBust - m.yTip), b2 = m.yTip + 0.60 * (m.yBust - m.yTip);
-    const armR = kind === "front"
-      ? `C ${P(m.shoulder + 0.02 * m.bust, a1)} ${P(m.bust - 0.15 * m.bust, a2)} ${P(m.bust, m.yBust)}`
-      : `C ${P(m.shoulder + 0.06 * m.bust, b1)} ${P(m.bust - 0.08 * m.bust, b2)} ${P(m.bust, m.yBust)}`;
-    const armL = kind === "front"
-      ? `C ${P(-m.bust + 0.15 * m.bust, a2)} ${P(-m.shoulder - 0.02 * m.bust, a1)} ${P(-m.shoulder, m.yTip)}`
-      : `C ${P(-m.bust + 0.08 * m.bust, b2)} ${P(-m.shoulder - 0.06 * m.bust, b1)} ${P(-m.shoulder, m.yTip)}`;
-    // прямое платье: прилегание по талии из построения, ниже бёдер — прямо, без клёша
-    const s1 = m.yBust + 0.10 * (m.yWaist - m.yBust), s2 = m.yWaist - 0.10 * (m.yWaist - m.yBust);
-    const s3 = m.yWaist + 0.15 * (m.yHip - m.yWaist), s4 = m.yHip - 0.10 * (m.yHip - m.yWaist);
-    const h1 = m.yHip + 0.3 * (L - m.yHip), h2 = m.yHip + 0.6 * (L - m.yHip);
-    const sideR = `C ${P(m.bust, s1)} ${P(m.waist, s2)} ${P(m.waist, m.yWaist)}`
-      + ` C ${P(m.waist, s3)} ${P(m.hip - 0.5, s4)} ${P(m.hip, m.yHip)}`
-      + ` C ${P(m.hem, h1)} ${P(m.hem, h2)} ${P(m.hem, L)}`;
-    const sideL = `C ${P(-m.hem, h2)} ${P(-m.hem, h1)} ${P(-m.hip, m.yHip)}`
-      + ` C ${P(-m.hip + 0.5, s4)} ${P(-m.waist, s3)} ${P(-m.waist, m.yWaist)}`
-      + ` C ${P(-m.waist, s2)} ${P(-m.bust, s1)} ${P(-m.bust, m.yBust)}`;
+    const rC2 = kind === "front"
+      ? { x: m.bust - 0.15 * m.bust, y: a2 }
+      : { x: m.bust - 0.08 * m.bust, y: b2 };
+    const lC1 = kind === "front"
+      ? { x: -m.bust + 0.15 * m.bust, y: a2 }
+      : { x: -m.bust + 0.08 * m.bust, y: b2 };
+    const rC1 = kind === "front"
+      ? { x: m.shoulder + 0.02 * m.bust, y: a1 }
+      : { x: m.shoulder + 0.06 * m.bust, y: b1 };
+    const lC2 = kind === "front"
+      ? { x: -m.shoulder - 0.02 * m.bust, y: a1 }
+      : { x: -m.shoulder - 0.06 * m.bust, y: b1 };
+    const armR = `C ${P(rC1.x, rC1.y)} ${P(rC2.x, rC2.y)} ${P(m.bust, m.yBust)}`;
+    const armL = `C ${P(lC1.x, lC1.y)} ${P(lC2.x, lC2.y)} ${P(-m.shoulder, m.yTip)}`;
+    // боковой шов — одна плавная кривая от проймы до низа, без углов на талии/бёдрах
+    const startR = unit({ x: m.bust - rC2.x, y: m.yBust - rC2.y });
+    const sideR = catmull(
+      [{ x: m.bust, y: m.yBust }, { x: m.waist, y: m.yWaist }, { x: m.hip, y: m.yHip }, { x: m.hem, y: L }],
+      startR, { x: 0, y: 1 },
+    );
+    const endL = unit({ x: lC1.x - -m.bust, y: lC1.y - m.yBust });
+    const sideL = catmull(
+      [{ x: -m.hem, y: L }, { x: -m.hip, y: m.yHip }, { x: -m.waist, y: m.yWaist }, { x: -m.bust, y: m.yBust }],
+      { x: 0, y: -1 }, endL,
+    );
     const hem = `C ${P(m.hem / 2, L + 1)} ${P(-m.hem / 2, L + 1)} ${P(-m.hem, L)}`;
     const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
     return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;

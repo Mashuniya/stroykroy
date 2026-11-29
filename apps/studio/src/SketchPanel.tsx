@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+﻿import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -230,7 +230,7 @@ export default function SketchPanel(props: {
     setGeomBusy(true); setGeomBad(false); setGeomNote("");
     try {
       const pieces = buildPieces();
-      const sk = leko.garmentFlatSvg(pieces, { width: 600, height: 800, widthFactor: 0.96 });
+      const sk = leko.garmentFlatSvg(pieces, { width: 600, height: 800, widthFactor: 0.94 });
       if (!sk.front) {
         setGeomBad(true);
         setGeomNote("Не нашлась деталь переда — основу не из чего собрать.");
@@ -452,3 +452,4 @@ export default function SketchPanel(props: {
     </details>
   );
 }
+
