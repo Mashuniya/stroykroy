@@ -50,6 +50,8 @@ export interface GarmentSketchOptions {
   smooth?: number;
   /** Принудительно развернуть половину: true — развернуть, false — не разворачивать. */
   mirror?: { front?: boolean; back?: boolean };
+  /** Горловина: «as» — как в чертеже, «round» — провести круглую дугу через плечи и середину. */
+  neckline?: { front?: "as" | "round"; back?: "as" | "round" } | "as" | "round";
 }
 
 export interface GarmentSketch {
@@ -274,6 +276,73 @@ function axisSpan(v: SketchPoint[], axis: number): [number, number] | null {
   return [Math.min(...ys), Math.max(...ys)];
 }
 
+/** Дуга окружности через три точки (a → c → b), n отрезков. */
+function arcThrough(a: SketchPoint, c: SketchPoint, b: SketchPoint, n = 40): SketchPoint[] | null {
+  const ax = a.x, ay = a.y, bx = b.x, by = b.y, cx = c.x, cy = c.y;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-9) return null;
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  const r = Math.hypot(ax - ux, ay - uy);
+  const ang = (p: SketchPoint) => Math.atan2(p.y - uy, p.x - ux);
+  const norm = (x: number) => (x < 0 ? x + Math.PI * 2 : x);
+  const a0 = norm(ang(a)), a1 = norm(ang(b)), ac = norm(ang(c));
+  const ccw = norm(a1 - a0), toC = norm(ac - a0);
+  const sweep = toC <= ccw ? ccw : ccw - Math.PI * 2;
+  const out: SketchPoint[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = a0 + (sweep * i) / n;
+    out.push({ x: ux + r * Math.cos(t), y: uy + r * Math.sin(t) });
+  }
+  return out;
+}
+
+/**
+ * Круглая горловина: дуга через плечи и середину. Построение вытачки на горловине
+ * (V-образный «шов») — не форма горловины, поэтому вырезаем его из контура и проводим
+ * дугу. Глубина по умолчанию — около трети ширины плеч.
+ */
+export function roundNeckline(v: SketchPoint[], axis: number | null, depthRatio = 0.32): SketchPoint[] {
+  if (axis === null || v.length < 6) return v;
+  const ys = v.map((p) => p.y);
+  const topY = Math.min(...ys), h = Math.max(...ys) - topY;
+  // если горловина уже круглая (центр неглубоко) — не трогаем
+  const span0 = axisSpan(v, axis);
+  if (span0 && span0[0] - topY < h * 0.18) return v;
+  const band = topY + h * 0.06;
+  const top = v.filter((p) => p.y <= band);
+  if (top.length < 4) return v;
+  const left = top.reduce((a, b) => (a.x <= b.x ? a : b));
+  const right = top.reduce((a, b) => (a.x >= b.x ? a : b));
+  const span = right.x - left.x;
+  if (span < 8) return v;
+  const shoulderY = (left.y + right.y) / 2;
+  const center: SketchPoint = { x: axis, y: shoulderY + Math.max(4, span * depthRatio) };
+  const arc = arcThrough(left, center, right, 48);
+  if (!arc) return v;
+  const li = v.indexOf(left), ri = v.indexOf(right);
+  if (li < 0 || ri < 0) return v;
+  // горловина — тот путь между плечами, который не уходит вниз к низу изделия
+  const path1: SketchPoint[] = [];
+  for (let i = li; ; i = (i + 1) % v.length) { path1.push(v[i]); if (i === ri) break; }
+  const path2: SketchPoint[] = [];
+  for (let i = ri; ; i = (i + 1) % v.length) { path2.push(v[i]); if (i === li) break; }
+  const maxY = (p: SketchPoint[]) => Math.max(...p.map((q) => q.y));
+  const neck = maxY(path1) <= maxY(path2) ? path1 : path2;
+  const neckIdx = new Set(neck);
+  const first = neck[0];
+  const out: SketchPoint[] = [];
+  for (let i = 0; i < v.length; i++) {
+    const p = v[i];
+    if (p === first) {
+      out.push(...(first === left ? arc : arc.slice().reverse()));
+    } else if (!neckIdx.has(p)) {
+      out.push(p);
+    }
+  }
+  return out.length ? out : v;
+}
+
 type PanelStyle = { width: number; height: number; padding: number; fill: string; stroke: string; dartStroke: string; strokeWidth: number };
 const DEFAULTS = { width: 600, height: 800, padding: 40, fill: "#ffffff", stroke: "#333333", dartStroke: "#333333", strokeWidth: 1.8, smooth: 2, darts: true, centerLine: false };
 
@@ -294,8 +363,9 @@ function closedDartLine(d: SketchPoint[]): [SketchPoint, SketchPoint] | null {
 }
 
 /** SVG одной панели: контур, вытачки-швы, шов/сгиб по середине. */
-function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">>): string {
-  const v = opts.smooth > 0 ? smoothRing(g.points, opts.smooth) : g.points;
+function panelSvg(g: PanelGeometry, o: PanelStyle, opts: Required<Pick<GarmentSketchOptions, "darts" | "centerLine" | "smooth">> & { neckline: "as" | "round" }): string {
+  const base = opts.neckline === "round" ? roundNeckline(g.points, g.axis) : g.points;
+  const v = opts.smooth > 0 ? smoothRing(base, opts.smooth) : base;
   const box = outlineBox(v);
   const k = Math.min((o.width - 2 * o.padding) / Math.max(1e-6, box.x1 - box.x0), (o.height - 2 * o.padding) / Math.max(1e-6, box.y1 - box.y0));
   const ox = (o.width - (box.x1 - box.x0) * k) / 2 - box.x0 * k;
@@ -357,6 +427,8 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
   const used: GarmentSketch["used"] = {};
   const panelCount = (which: "front" | "back"): number =>
     (pieces ?? []).filter((p) => RE[which].test(p.name) && !SKIP.test(p.name)).length;
+  const neckOf = (which: "front" | "back"): "as" | "round" =>
+    typeof opts.neckline === "string" ? opts.neckline : (opts.neckline?.[which] ?? "as");
   const one = (which: "front" | "back"): string | null => {
     const pc = pickPanelPiece(pieces, which);
     if (!pc) return null;
@@ -364,7 +436,7 @@ export function garmentSketchSvg(pieces: SketchPiece[] | null | undefined, opts:
     const g = preparePanel(pc, opts.mirror?.[which], panelCount(which) >= 2);
     if (g.points.length < 3) return null;
     used[which] = pc.name;
-    return panelSvg(g, o, inner);
+    return panelSvg(g, o, { ...inner, neckline: neckOf(which) });
   };
   return { front: one("front"), back: one("back"), used };
 }

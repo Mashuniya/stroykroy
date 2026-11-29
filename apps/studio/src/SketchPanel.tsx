@@ -185,6 +185,7 @@ export default function SketchPanel(props: {
   const [previewIds, setPreviewIds] = useState<string[]>([]);
   const [previewVal, setPreviewVal] = useState<Record<string, string>>({});
   const [halfMode, setHalfMode] = useState<"auto" | "yes" | "no">("auto");
+  const [neckMode, setNeckMode] = useState<"as" | "round">("round");
   const [geomBusy, setGeomBusy] = useState(false);
   const [geomNote, setGeomNote] = useState("");
   const [geomBad, setGeomBad] = useState(false);
@@ -196,7 +197,8 @@ export default function SketchPanel(props: {
     try {
       const pieces = buildPieces();
       const mirror = halfMode === "auto" ? undefined : { front: halfMode === "yes", back: halfMode === "yes" };
-      const sk = leko.garmentSketchSvg(pieces, { width: 600, height: 800, mirror });
+      const neckline = neckMode === "round" ? { front: "round" as const, back: "as" as const } : "as";
+      const sk = leko.garmentSketchSvg(pieces, { width: 600, height: 800, mirror, neckline });
       if (!sk.front) {
         setGeomBad(true);
         setGeomNote("В построении не нашлась деталь переда («Перед» / «Полочка»).");
@@ -311,6 +313,12 @@ export default function SketchPanel(props: {
                   <option value="auto">определить сама</option>
                   <option value="yes">половина (развернуть)</option>
                   <option value="no">целая</option>
+                </select>
+              </label>
+              <label style={{ color: "#5a6b62" }}>горловина:{" "}
+                <select data-sketch-auto="neck" value={neckMode} onChange={(e) => setNeckMode(e.target.value as "as" | "round")}>
+                  <option value="round">круглая</option>
+                  <option value="as">как в чертеже</option>
                 </select>
               </label>
             </div>

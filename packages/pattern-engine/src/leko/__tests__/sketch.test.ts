@@ -1,4 +1,4 @@
-import { dropContourSpikes, fullPanelOutline, garmentSketchSvg, pickPanelPiece, type SketchPiece } from "../sketch.js";
+import { dropContourSpikes, fullPanelOutline, garmentSketchSvg, pickPanelPiece, roundNeckline, type SketchPiece } from "../sketch.js";
 
 let failed = false;
 const ok = (c: boolean, m: string) => { console.log(c ? "ok:" : "FAIL:", m); if (!c) failed = true; };
@@ -77,6 +77,17 @@ const asym = garmentSketchSvg([{ name: "Перед", outline: { points: [
   { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 22, y: 5 }, { x: 20, y: 10 }, { x: 0, y: 10 }, { x: 2, y: 5 },
 ] }, area: 10 }]).front!;
 ok(!asym.includes("stroke-dasharray"), "у несимметричной детали линии середины нет");
+
+// --- круглая горловина вместо V-образного «шва вытачки»
+const vNeck: { x: number; y: number }[] = [
+  { x: 0, y: 0 }, { x: 8, y: 0 }, { x: 10, y: 12 }, { x: 12, y: 0 }, { x: 20, y: 0 },
+  { x: 20, y: 40 }, { x: 0, y: 40 },
+];
+const rounded = roundNeckline(vNeck, 10);
+const centerY = Math.max(...rounded.filter((p) => Math.abs(p.x - 10) < 0.5).map((p) => p.y));
+ok(centerY < 12, `V-образная горловина заменена дугой (${centerY.toFixed(1)} < 12)`);
+const shallow = roundNeckline(vNeck.map((p) => (p.y === 12 ? { ...p, y: 4 } : p)), 10);
+ok(Math.max(...shallow.filter((p) => Math.abs(p.x - 10) < 0.5).map((p) => p.y)) <= 4.5, "уже круглая горловина не перестраивается");
 
 if (failed) throw new Error("рисунок изделия: есть ошибки");
 console.log("все проверки рисунка пройдены");
