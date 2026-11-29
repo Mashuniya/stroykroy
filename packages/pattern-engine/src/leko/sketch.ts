@@ -548,8 +548,8 @@ function flatMetrics(pieces: SketchPiece[] | null | undefined): FlatMetrics | nu
   const yBust = Math.max(8, Math.min(yWaist - 5, L * 0.22));
   const bust = widthAt(yBust) || widthAt(yWaist) || 20;
   const hip = Math.min(widthAt(yHip) || bust, bust);
-  // прямое платье: боковой шов не заужаем на талии — форму дают вытачки
-  const waist = Math.max(widthAt(yWaist) || bust * 0.9, hip * 0.98);
+  // прилегание по талии — из построения; ниже бёдер боковой шов прямой, без клёша
+  const waist = widthAt(yWaist) || bust * 0.9;
   const hemRaw = widthAt(L - 2);
   // клёш показываем, только если низ действительно шире бёдер (у прямого платья — нет)
   const hem = hemRaw > hip * 1.08 ? hemRaw : hip;
@@ -583,9 +583,13 @@ export function garmentFlatSvg(pieces: SketchPiece[] | null | undefined, opts: F
     const armL = kind === "front"
       ? `C ${P(-m.bust + 0.09 * m.bust, 0.16 * m.L)} ${P(-m.shoulder - 0.07 * m.bust, 0.105 * m.L)} ${P(-m.shoulder, m.yTip)}`
       : `C ${P(-m.bust + 0.036 * m.bust, 0.145 * m.L)} ${P(-m.shoulder - 0.11 * m.bust, 0.085 * m.L)} ${P(-m.shoulder, m.yTip)}`;
-    // прямое платье: боковой шов — прямая от проймы до низа, форму дают вытачки
-    const sideR = `L ${P(m.hem, m.L)}`;
-    const sideL = `L ${P(-m.bust, m.yBust)}`;
+    // прямое платье: лёгкое прилегание по талии из построения, ниже бёдер — прямо, без клёша
+    const sideR = `C ${P(m.bust, m.yBust + 0.05 * m.L)} ${P(m.waist, m.yWaist - 0.06 * m.L)} ${P(m.waist, m.yWaist)}`
+      + ` C ${P(m.waist, m.yWaist + 0.08 * m.L)} ${P(m.hip - 0.5, m.yHip - 0.06 * m.L)} ${P(m.hip, m.yHip)}`
+      + ` C ${P(m.hem, m.yHip + 0.14 * m.L)} ${P(m.hem, m.yHip + 0.28 * m.L)} ${P(m.hem, m.L)}`;
+    const sideL = `C ${P(-m.hem, m.yHip + 0.28 * m.L)} ${P(-m.hem, m.yHip + 0.14 * m.L)} ${P(-m.hip, m.yHip)}`
+      + ` C ${P(-m.hip + 0.5, m.yHip - 0.06 * m.L)} ${P(-m.waist, m.yWaist + 0.08 * m.L)} ${P(-m.waist, m.yWaist)}`
+      + ` C ${P(-m.waist, m.yWaist - 0.06 * m.L)} ${P(-m.bust, m.yBust + 0.05 * m.L)} ${P(-m.bust, m.yBust)}`;
     const hem = `C ${P(m.hem / 2, m.L + 1)} ${P(-m.hem / 2, m.L + 1)} ${P(-m.hem, m.L)}`;
     const neck = `Q ${P(-m.neck, d * 0.85)} ${P(0, d)} Q ${P(m.neck, d * 0.85)} ${P(m.neck, 0)}`;
     return `M ${P(m.neck, 0)} L ${P(m.shoulder, m.yTip)} ${armR} ${sideR} ${hem} ${sideL} ${armL} L ${P(-m.neck, 0)} ${neck} Z`;
