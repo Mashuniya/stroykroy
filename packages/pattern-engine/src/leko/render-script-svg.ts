@@ -195,6 +195,8 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
       ? ` transform="translate(${(xf.dx * scale).toFixed(2)} ${(xf.dy * scale).toFixed(2)}) rotate(${xf.angle.toFixed(3)} ${hx.toFixed(2)} ${hy.toFixed(2)})"` : "";
     parts.push(`<g data-var="${name}" class="sv-item sv-piece"${tr} style="cursor:pointer">`);
     if (pc.allowance && opts.showAllowance !== false) {
+      // белая подложка: пунктир читается и поверх цветных линий детали, и на светлом фоне
+      parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-dasharray="6 4" stroke-linecap="round" pointer-events="none"/>`);
       parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="${ALLOWANCE_COLOR}" stroke-width="1.8" stroke-dasharray="6 4" stroke-linecap="round" pointer-events="none"/>`);
       // подпись ставим у самого длинного среза одного из припусков, снаружи контура
       if (opts.allowanceLabel && !allowanceLabelAt.length) {
@@ -264,7 +266,11 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
   const labelAt = allowanceLabelAt[0];
   if (opts.allowanceLabel && labelAt) {
     const t = opts.allowanceLabel.replace(/[<>&]/g, "");
-    parts.push(`<text x="${labelAt.x.toFixed(1)}" y="${labelAt.y.toFixed(1)}" font-size="12.5" font-family="sans-serif" font-weight="bold" fill="${ALLOWANCE_COLOR}" stroke="#fff" stroke-width="3.5" paint-order="stroke" pointer-events="none">${t}</text>`);
+    // не даём подписи уйти за край холста: у нижнего среза она иначе обрезается
+    const estW = 6.8 * t.length;
+    const lx = Math.min(Math.max(4, labelAt.x), Math.max(4, width - estW - 4));
+    const ly = Math.min(Math.max(14, labelAt.y), Math.max(14, height - 8));
+    parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="12.5" font-family="sans-serif" font-weight="bold" fill="${ALLOWANCE_COLOR}" stroke="#fff" stroke-width="3.5" paint-order="stroke" pointer-events="none">${t}</text>`);
   }
   for (const [name, v] of Object.entries(variables)) {
     if (isPoint(v) && (showPoints === true || (showPoints === "contour" && isMainPoint(v)))) drawPoint(v, name);
