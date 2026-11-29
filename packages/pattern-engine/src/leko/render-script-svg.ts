@@ -198,30 +198,28 @@ export function renderScriptSvg(variables: Record<string, unknown>, opts: Render
       // белая подложка: пунктир читается и поверх цветных линий детали, и на светлом фоне
       parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-dasharray="6 4" stroke-linecap="round" pointer-events="none"/>`);
       parts.push(`<path d="${pathOf(pc.allowance.points)}" fill="none" stroke="${ALLOWANCE_COLOR}" stroke-width="1.8" stroke-dasharray="6 4" stroke-linecap="round" pointer-events="none"/>`);
-      // подпись ставим у самого длинного среза одного из припусков, снаружи контура
+      // подпись ставим у нижнего среза (подол/низ детали): это предсказуемое место,
+      // а горловину и плечо она не закрывает. Координаты считаем уже с поворотом по долевой.
       if (opts.allowanceLabel && !allowanceLabelAt.length) {
+        const toFinal = (p: Point): [number, number] => {
+          const [x0, y0] = toSvg(p);
+          if (!xf) return [x0, y0];
+          const ang = (xf.angle * Math.PI) / 180, cos = Math.cos(ang), sin = Math.sin(ang);
+          const dx = x0 - hx, dy = y0 - hy;
+          return [hx + dx * cos - dy * sin + xf.dx * scale, hy + dx * sin + dy * cos + xf.dy * scale];
+        };
         const pts = pc.allowance.points;
-        let bi = 0, bl = -1;
+        let best: { x: number; y: number } | null = null;
         for (let i = 0; i < pts.length; i++) {
           const a = pts[i], b = pts[(i + 1) % pts.length];
-          const l = Math.hypot(b.x - a.x, b.y - a.y);
-          if (l > bl) { bl = l; bi = i; }
+          const [mx, my] = toFinal({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+          if (!best || my > best.y) best = { x: mx, y: my };
         }
-        if (bl > 0.5) {
-          const a = pts[bi], b = pts[(bi + 1) % pts.length];
-          const [mx, my] = toSvg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-          const nx = mx - hx, ny = my - hy, nl = Math.hypot(nx, ny) || 1;
-          let px = mx + (nx / nl) * 20, py = my + (ny / nl) * 20;
-          // у верхнего среза подпись снаружи ушла бы за холст — ставим её внутрь, к тому же срезу
-          if (px < 28 || px > width - 28 || py < 28 || py > height - 28) {
-            px = mx - (nx / nl) * 20;
-            py = my - (ny / nl) * 20;
-          }
-          if (xf) {
-            const ang = (xf.angle * Math.PI) / 180, cos = Math.cos(ang), sin = Math.sin(ang);
-            const dx = px - hx, dy = py - hy;
-            allowanceLabelAt.push({ x: hx + dx * cos - dy * sin + xf.dx * scale, y: hy + dx * sin + dy * cos + xf.dy * scale });
-          } else allowanceLabelAt.push({ x: px, y: py });
+        if (best) {
+          const [cx, cy] = toFinal(pc.center);
+          const nx = best.x - cx, ny = best.y - cy, nl = Math.hypot(nx, ny) || 1;
+          // внутрь детали, в 18 px от среза — подпись не ложится на саму линию
+          allowanceLabelAt.push({ x: best.x - (nx / nl) * 18, y: best.y - (ny / nl) * 18 });
         }
       }
     }
