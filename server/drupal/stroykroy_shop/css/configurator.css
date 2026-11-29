@@ -2,8 +2,10 @@
 .sk-cfg { display: block; }
 .sk-product { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 24px; align-items: start; }
 .sk-product__left, .sk-product__right { min-width: 0; }
-.sk-product__left { position: sticky; top: 12px; align-self: start; }
-.sk-product__left .sk-cfg__preview img { max-height: calc(100vh - 110px); width: 100%; height: auto; object-fit: contain; }
+.sk-product__left { position: sticky; top: var(--sk-sticky-top, 12px); align-self: start; }
+/* Картинка задаётся через width:auto + max-width: ширина элемента всегда равна нарисованному,
+   поэтому чертёж не растягивается и не вылезает за панель, даже если object-fit не сработал. */
+.sk-product__left .sk-cfg__preview img { max-height: calc(100vh - 130px); max-width: 100%; width: auto; height: auto; object-fit: contain; }
 .sk-productwrap > .sk-gallery { margin-bottom: 20px; }
 @media (max-width: 899px) { .sk-product__left { position: static; } }
 @media (max-width: 899px) { .sk-product { grid-template-columns: 1fr; } }
@@ -18,7 +20,7 @@
 .sk-cfg .sk-hint { font-size: 12.5px; color: #777; margin-top: 2px; }
 .sk-cfg .sk-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sk-cfg__preview { position: static; background: #f6f8f6; border-radius: 8px; padding: 8px; min-height: 240px; }
-.sk-cfg__preview img { width: 100%; height: auto; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.sk-cfg__preview img { width: auto; max-width: 100%; height: auto; margin: 0 auto; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .sk-cfg__status { font-size: 13px; color: #777; text-align: center; padding: 6px 0 2px; }
 .sk-cfg__error { color: #b0303a; font-size: 14px; padding: 12px; }
 .sk-cfg__preview.is-loading img { opacity: .45; transition: opacity .15s; }

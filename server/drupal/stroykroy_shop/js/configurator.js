@@ -655,6 +655,7 @@
       // position: sticky — чертёж уезжал вверх при прокрутке. Снимаем обрезку только у этой карточки.
       var art = (root.closest && root.closest('article')) || (C.closest && C.closest('article'));
       if (art) art.classList.add('sk-no-clip');
+      updateStickyTop();
       syncMobileBar();
     } catch (e) { /* раскладка не удалась — страница остаётся как есть */ }
   }
@@ -1102,7 +1103,23 @@
   /* ---------- широкая раскладка: чертёж слева, форма справа ----------
      Тема сайта держит содержимое товара в узкой колонке со смещением. Растягиваем блок конфигуратора
      до ширины окна (не больше 1100 px) и центрируем по окну, чтобы слева не оставалось пустое место. */
+  /* Прилипание с учётом админ-панели: у администратора сверху фиксированная полоса, и без поправки
+     верх чертежа при прокрутке уходит под неё. */
+  var stickyTopSet = -1;
+  function updateStickyTop() {
+    var bar = document.getElementById('toolbar-bar');
+    var h = 0;
+    if (bar) {
+      var cs = getComputedStyle(bar), r = bar.getBoundingClientRect();
+      if (cs.position === 'fixed' && r.width > window.innerWidth * 0.8) h = Math.round(r.height);
+    }
+    var v = 12 + h;
+    if (v !== stickyTopSet) { stickyTopSet = v; wideEl.style.setProperty('--sk-sticky-top', v + 'px'); }
+  }
+  window.addEventListener('scroll', updateStickyTop, { passive: true });
+
   function widen() {
+    updateStickyTop();
     wideEl.style.width = ''; wideEl.style.marginLeft = '';
     var vw = document.documentElement.clientWidth;
     if (vw < 900) return;
