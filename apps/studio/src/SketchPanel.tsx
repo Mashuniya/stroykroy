@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
-import { sketchToDataUrl, dataUrlKb } from "./shopPhoto.js";
+import { leko } from "@stroykroy/pattern-engine";
+import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
+
+/** Детали построения — то, из чего собирается силуэт. */
+type GeomPiece = { name: string; outline: { points: { x: number; y: number }[] }; area?: number };
 
 type Pair = [SketchPt, SketchPt];
 
@@ -160,9 +164,11 @@ export default function SketchPanel(props: {
   elementKind?: string;                         // для элемента: его вид
   candidates: SketchCandidate[];                // для основы: элементы, которые можно проверить
   options?: OptionDef[];                        // для элемента: его опции (из построения)
+  /** Для основы: детали текущего варианта — из них собирается силуэт (кнопка «из чертежа»). */
+  buildPieces?: () => GeomPiece[];
   notify: (msg: string) => void;
 }) {
-  const { isBase, sketch: full, onChange: onChangeFull, roles, elementKind, candidates: candidatesFull, options = [], notify } = props;
+  const { isBase, sketch: full, onChange: onChangeFull, roles, elementKind, candidates: candidatesFull, options = [], buildPieces, notify } = props;
   const [view, setView] = useState<"front" | "back">("front");
   // панель не схлопывается сама после «убрать рисунок» (раньше после этого пропадала и кнопка загрузки нового); раскрывается, когда рисунок появился
   const [open, setOpen] = useState(!!full);
@@ -178,6 +184,43 @@ export default function SketchPanel(props: {
   const candidates: SketchCandidate[] = candidatesFull.map((c) => ({ ...c, sketch: c.sketch ? (view === "front" ? c.sketch : c.sketch.back) : undefined }));
   const [previewIds, setPreviewIds] = useState<string[]>([]);
   const [previewVal, setPreviewVal] = useState<Record<string, string>>({});
+  const [halfMode, setHalfMode] = useState<"auto" | "yes" | "no">("auto");
+  const [geomBusy, setGeomBusy] = useState(false);
+  const [geomNote, setGeomNote] = useState("");
+  const [geomBad, setGeomBad] = useState(false);
+
+  /** Силуэт из геометрии: детали переда и спинки текущего варианта → PNG 600×800 (точки привязки сохраняются). */
+  async function buildFromGeometry() {
+    if (!buildPieces || geomBusy) return;
+    setGeomBusy(true); setGeomBad(false); setGeomNote("");
+    try {
+      const pieces = buildPieces();
+      const mirror = halfMode === "auto" ? undefined : { front: halfMode === "yes", back: halfMode === "yes" };
+      const sk = leko.garmentSketchSvg(pieces, { width: 600, height: 800, mirror });
+      if (!sk.front) {
+        setGeomBad(true);
+        setGeomNote("В построении не нашлась деталь переда («Перед» / «Полочка»).");
+        return;
+      }
+      if (full && !window.confirm("Заменить рисунок? Картинки по значениям опций будут потеряны; точки привязки (проймы, горловина) останутся — их надо будет проверить.")) return;
+      const front = await svgToPngDataUrl(sk.front, 600, 800);
+      const back = sk.back ? await svgToPngDataUrl(sk.back, 600, 800) : null;
+      const next: Sketch = { src: front.src, w: front.w, h: front.h };
+      if (full?.anchors) next.anchors = full.anchors;
+      if (back) next.back = { ...(full?.back ?? {}), ...back };
+      else if (full?.back) next.back = full.back;
+      if (next.back) { delete next.back.variants; delete next.back.variantOption; delete next.back.variantValues; }
+      onChangeFull(next);
+      setGeomNote(`Собрано: ${sk.used.front ?? "перед"}${back ? " + " + (sk.used.back ?? "спинка") : " (спинка не найдена)"}.`
+        + (full?.anchors || full?.back ? " Точки привязки остались прежние — проверьте." : ""));
+    } catch (e) {
+      setGeomBad(true);
+      setGeomNote("Не получилось: " + ((e as Error).message || String(e)));
+    } finally {
+      setGeomBusy(false);
+    }
+  }
+
 
   async function upload(files: FileList | null) {
     const f = files?.[0];
@@ -251,6 +294,28 @@ export default function SketchPanel(props: {
             ? "PNG с прозрачным фоном. Для каждого вида элементов поставьте точки, куда элемент «приклеится». Рукав: две точки на ПРАВОЙ пройме (верх и низ) — левая получится зеркально, относительно вертикали через середину рисунка."
             : "PNG с прозрачным фоном. Поставьте две точки, которые совпадут с точками на рисунке основы (в том же порядке). Рукав загружайте ПРАВЫЙ (уходит вправо-вниз), левый получится зеркально."}
         </div>
+        {isBase && buildPieces && (
+          <div data-panel="sketch-geom" style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "5px 7px", background: "#fff", display: "grid", gap: 5 }}>
+            <div style={{ fontWeight: "bold" }}>Из чертежа — автоматически</div>
+            <div style={{ color: "#5a6b62" }}>
+              Силуэт переда и спинки по деталям текущего варианта: горловина, проймы, боковые швы и низ — как в построении.
+              Рукава и воротники накладываются отдельно по точкам привязки, как и раньше.
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button data-sketch-auto="build" disabled={geomBusy} onClick={() => void buildFromGeometry()} style={btn}>
+                {geomBusy ? "Собираю…" : "⟳ Собрать рисунок из чертежа"}
+              </button>
+              <label style={{ color: "#5a6b62" }}>деталь:{" "}
+                <select data-sketch-auto="half" value={halfMode} onChange={(e) => setHalfMode(e.target.value as "auto" | "yes" | "no")}>
+                  <option value="auto">определить сама</option>
+                  <option value="yes">половина (развернуть)</option>
+                  <option value="no">целая</option>
+                </select>
+              </label>
+            </div>
+            {geomNote && <div data-sketch-auto="note" style={{ color: geomBad ? "#b03a2e" : "#2f6f4f" }}>{geomNote}</div>}
+          </div>
+        )}
         <label style={{ display: "inline-block" }}>
           <span style={btn}>{sketch ? "Заменить рисунок" : "＋ Загрузить рисунок"}</span>
           <input data-sketch="input" type="file" accept="image/png" style={{ display: "none" }} onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />

@@ -2453,6 +2453,14 @@ export default function App() {
               roles={curKind === "base" ? ELEMENT_ROLES.filter((r) => sketchElements(r.kind).length > 0).map((r) => ({ kind: r.kind, title: r.title })) : []}
               elementKind={curKind === "base" ? undefined : curKind}
               options={scriptResult.inputs.filter((i) => i.option).map((i) => ({ name: i.name, title: i.title ?? i.name, values: i.values }))}
+              buildPieces={curKind === "base" ? () => {
+                // для силуэта нужен только контур: припуски не считаем (в разы быстрее), опции — текущие
+                const zero = Object.fromEntries(chain.own.allowances.map((a) => [a.name, 0]));
+                const st = { ...runSettings, allowanceValues: zero };
+                const r = leko.runLekoScript(current.script, M, P, { ...(effVals[currentId] ?? {}), seam_allowance: 0 }, undefined, st);
+                if (r.ошибка) throw new Error(r.ошибка.message + (r.ошибка.line ? " (строка скрипта " + r.ошибка.line + ")" : ""));
+                return r.pieces;
+              } : undefined}
               candidates={curKind === "base" ? ELEMENT_ROLES.flatMap((r) => sketchElements(r.kind).map((e) => ({ kind: r.kind, id: e.id, name: e.name, sketch: e.sketch }))) : []}
               notify={showNotice}
             />

@@ -57,3 +57,21 @@ export async function sketchToDataUrl(file: File, maxSide = 1000): Promise<{ src
   ctx.drawImage(img, 0, 0, w, h); // без заливки фона: прозрачность остаётся
   return { src: canvas.toDataURL("image/png"), w, h };
 }
+
+/** SVG-рисунок (силуэт из геометрии) → PNG с прозрачным фоном. */
+export async function svgToPngDataUrl(svg: string, width: number, height: number): Promise<{ src: string; w: number; h: number }> {
+  const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error("Не удалось нарисовать SVG"));
+    i.src = url;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Не удалось подготовить холст");
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return { src: canvas.toDataURL("image/png"), w: canvas.width, h: canvas.height };
+}
