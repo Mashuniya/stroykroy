@@ -1,10 +1,26 @@
-@echo off
+﻿@echo off
 rem Мастерская одним двойным щелчком: обновления из git, закрытие старой копии, сборка движка, запуск, браузер.
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 title Мастерская СтройКрой - не закрывайте это окно
 set "PORT=1420"
+echo Папка мастерской: %~dp0
+echo.
+
+rem Без Node.js и npm мастерская не запустится — говорим об этом прямо, а не молча закрываемся
+where node >nul 2>&1
+if errorlevel 1 (
+  echo Не найден Node.js. Установите его с https://nodejs.org ^(версия LTS^), затем запустите этот файл снова.
+  pause
+  exit /b 1
+)
+where npm.cmd >nul 2>&1
+if errorlevel 1 (
+  echo Не найден npm. Переустановите Node.js с https://nodejs.org и запустите этот файл снова.
+  pause
+  exit /b 1
+)
 
 rem Сначала обновление. Весь блок читается сразу: git может заменить этот файл, и дальше выполняется уже новая версия.
 if not "%~1"=="updated" (
@@ -39,6 +55,7 @@ if not "%~1"=="updated" (
   if defined NEEDINSTALL (
     echo Устанавливаю новые компоненты...
     call npm install
+    if errorlevel 1 ( echo. & echo Не удалось установить компоненты. Проверьте интернет и запустите снова. & pause & exit /b 1 )
   )
   call "%~f0" updated
   exit /b
@@ -48,7 +65,7 @@ rem Старая копия мастерской занимает адрес: з
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort %PORT% -ErrorAction SilentlyContinue | Where-Object { $_.RemotePort -eq 0 } | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
 
 rem Значок на рабочем столе, чтобы не искать этот файл
-powershell -NoProfile -Command "$p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Мастерская СтройКрой.lnk'; if (-not (Test-Path $p)) { $s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); $s.TargetPath = '%~f0'; $s.WorkingDirectory = '%~dp0'; $s.Save() }"
+powershell -NoProfile -Command "$p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Мастерская СтройКрой.lnk'; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); if ($s.TargetPath -ne '%~f0') { $s.TargetPath = '%~f0'; $s.WorkingDirectory = '%~dp0'; $s.Save() }"
 
 echo Собираю движок...
 call npm run engine:build
@@ -64,3 +81,4 @@ call npm run dev --workspace=apps/studio -- --open
 echo.
 echo Мастерская остановлена. Окно закроется само.
 "%SystemRoot%\System32\timeout.exe" /t 30
+
