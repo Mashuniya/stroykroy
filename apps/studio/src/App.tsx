@@ -1152,9 +1152,11 @@ export default function App() {
     // с рукавом пройму не обрабатывают — «Обработка проймы» основы уходит, у рукава остаётся его «низ рукава»
     if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s" && i.name !== "opt_8");
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
-    // опции общие для всего изделия: одна и та же показывается один раз (у первого, кто её объявил)
+    // опции общие для всего изделия: одна и та же показывается один раз — в группе элемента, который её тоже объявляет
+    // (например, «Ткань» у манжеты и окантовки), а не отдельно среди настроек основы
     const seen = new Set<string>(["seam_allowance"]); // припуск на швы — в выпадающем списке над чертежом, не среди опций
-    for (const x of g) { x.inputs = x.inputs.filter((i) => !seen.has(i.name)); x.inputs.forEach((i) => seen.add(i.name)); }
+    for (const x of g.slice(1)) { x.inputs = x.inputs.filter((i) => !seen.has(i.name)); x.inputs.forEach((i) => seen.add(i.name)); }
+    g[0].inputs = g[0].inputs.filter((i) => !seen.has(i.name));
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
   // --- Заказ: набор алгоритмов, опций и прибавок изделия в .xlsx ---
