@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 rem Мастерская одним двойным щелчком: обновления из git, закрытие старой копии, сборка движка, запуск, браузер.
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
@@ -42,8 +42,22 @@ if not "%~1"=="updated" (
     if errorlevel 1 (
       echo.
       echo Базу обновить не удалось: нет интернета или есть несохранённые правки.
-      echo Сделайте Commit и Sync в VS Code. Если не получится, напишите разработчику.
+      echo Если не получится, напишите разработчику.
       echo.
+    )
+    rem Рисунки, сохранённые в базу кнопкой «Сохранить рисунок в базу», отправляем без VS Code
+    git -C "!BASE!" add images >nul 2>&1
+    git -C "!BASE!" diff --cached --quiet
+    if errorlevel 1 (
+      echo Отправляю рисунки в базу...
+      git -C "!BASE!" commit -m "рисунки для сайта" >nul 2>&1
+      git -C "!BASE!" push
+      if errorlevel 1 (
+        echo.
+        echo Не удалось отправить рисунки в базу: нет интернета или не выполнен вход в GitHub.
+        echo Проверьте интернет и запустите мастерскую снова. Если не получится, напишите разработчику.
+        echo.
+      )
     )
   )
   set "NEEDINSTALL="

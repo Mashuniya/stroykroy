@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+﻿import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -191,7 +191,7 @@ export default function SketchPanel(props: {
     try {
       const r = await fetch("/__watch/image?name=" + encodeURIComponent(name), { method: "PUT", body: sketch.src });
       const j = await r.json().catch(() => ({}));
-      if (j && j.ok) notify(`Рисунок сохранён: ${j.file}. Сделайте Commit и Push в VS Code — файл уйдёт в базу.`);
+      if (j && j.ok) notify(`Рисунок сохранён: ${j.file}. Перезапустите мастерскую (ярлык «Мастерская СтройКрой») — она сама отправит рисунок в базу.`);
       else notify((j && j.error) || "Не удалось сохранить рисунок в базу.");
     } catch { notify("Не удалось сохранить рисунок: нет связи с мастерской."); }
   }
@@ -518,5 +518,6 @@ export default function SketchPanel(props: {
     </details>
   );
 }
+
 
 
