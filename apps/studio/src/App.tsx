@@ -1188,7 +1188,7 @@ export default function App() {
     // опции про рукав (длина рукава и т. п.) нужны, только когда рукав выбран; у самого элемента-рукава они остаются
     const g: { id: string; title: string | null; inputs: typeof chain.own.inputs }[] = [{ id: currentId, title: null, inputs: live(chain.own).filter((i) => hasSleeve || curKind !== "base" || !/рукав/i.test(i.title ?? "")) }];
     // с рукавом пройму не обрабатывают — «Обработка проймы» основы уходит, у рукава остаётся его «низ рукава»
-    if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s" && i.name !== "opt_8");
+    if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s" && i.name !== "opt_8" && i.name !== "opt_81");
     // «Ткань» (fabric) — параметр деталей (рукав, воротник, манжета): пока ни одна не подключена, у основы его не показываем
     const fabricAttached = chain.elements.some((e) => e.result.inputs.some((i) => i.option && i.name === "fabric"));
     if (!fabricAttached) g[0].inputs = g[0].inputs.filter((i) => i.name !== "fabric");
@@ -3381,6 +3381,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
