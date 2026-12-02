@@ -1,5 +1,5 @@
 ﻿/** Блоки опций в правой панели: горловина и все её настройки, рукав и пройма и т. д. */
-export const OPTION_BLOCKS = ["Общее", "Горловина", "Рукав и пройма", "Ткань", "Низ", "Пояс", "Застёжка", "Карманы"] as const;
+export const OPTION_BLOCKS = ["Общее", "Горловина", "Рукав и пройма", "Материал", "Низ", "Пояс", "Застёжка", "Карманы"] as const;
 export type OptionBlock = typeof OPTION_BLOCKS[number];
 
 const BY_CODE: Record<string, OptionBlock> = {
@@ -9,7 +9,7 @@ const BY_CODE: Record<string, OptionBlock> = {
   facing_b: "Пояс",
   opt_16: "Застёжка", opt_18: "Застёжка", opt_21: "Застёжка",
   opt_012: "Карманы",
-  fabric: "Ткань",
+  fabric: "Материал",
   opt_1: "Общее", opt_2: "Общее", opt_3: "Общее", opt_4: "Общее", opt_20: "Общее", opt_44: "Общее", opt_45: "Общее",
 };
 
@@ -26,9 +26,10 @@ export function blockOf(code: string, title?: string): OptionBlock {
   if (/застёж|застеж|молни|пугов|планк/.test(t)) return "Застёжка";
   if (/карман/.test(t)) return "Карманы";
   if (/низ|разрез|волан|подгиб|клеш|длина изделия/.test(t)) return "Низ";
-  if (/ткан/.test(t)) return "Ткань";
+  if (/ткан|материал/.test(t)) return "Материал";
   return "Общее";
 }
 export const optionRank = (code: string): number => { const i = ORDER.indexOf(code); return i < 0 ? 999 : i; };
+
 
 

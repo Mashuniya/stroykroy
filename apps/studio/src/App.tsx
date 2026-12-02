@@ -1200,6 +1200,27 @@ export default function App() {
     g[0].inputs = g[0].inputs.filter((i) => !seen.has(i.name));
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
+  // «Материал» (основной / рибана) относится к деталям обработки: показываем, для чего он сейчас —
+  // по текущим обработкам горловины, низа рукава и пояса
+  const materialParts = useMemo(() => {
+    const val = (name: string) => chain.own.inputs.find((i) => i.name === name)?.value ?? chain.elements.flatMap((e) => e.result.inputs).find((i) => i.name === name)?.value;
+    const parts: string[] = [];
+    const ft = val("facing_t");
+    if (ft === 1) parts.push("цельнокроеная обтачка");
+    else if (ft === 2) parts.push("обтачка горловины");
+    else if (ft === 3) parts.push("закрытая окантовка горловины");
+    else if (ft === 4) parts.push("окантовка горловины");
+    else if (ft === 5) parts.push("стойка");
+    const sleeve = chain.elements.find((e) => e.c.kind === "sleeve" || /рукав/i.test(e.role));
+    if (sleeve) {
+      const fs = sleeve.result.inputs.find((i) => i.name === "facing_s")?.value;
+      if (fs === 1) parts.push("манжета");
+      else if (fs === 2) parts.push("окантовка рукава");
+      else if (fs === 0) parts.push("подгиб рукава");
+    }
+    if (val("facing_b") === 1) parts.push("пояс");
+    return parts;
+  }, [chain]);
   // --- Заказ: набор алгоритмов, опций и прибавок изделия в .xlsx ---
   const EXTRA_TITLE = "Доп. элементы", AUTO_TITLE = "Автоподключение";
   const codeOf = (c: SavedConstruction) => (c.repoFile ? c.repoFile.replace(/^.*\//, "").replace(/\.(rb|alg)$/i, "") : c.name);
@@ -3265,7 +3286,7 @@ export default function App() {
                 <div key={okey} style={{ marginBottom: 4, border: "1px solid #d5e0d9", borderRadius: 5, background: open ? "#f1f7f3" : "#fafcfb" }}>
                   <button data-opt={o.name} onClick={() => setOpenOpt(open ? null : okey)}
                     style={{ width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "5px 7px", cursor: "pointer", fontSize: 12 }}>
-                    <div style={{ color: "#5a6b62", fontSize: 10.5 }}>{o.title ?? o.name}{o.hidden && <span title="Служебная опция: выбирает конструктор, пользователь на сайте её не видит" style={{ marginLeft: 6, color: "#8a6d1f" }}>🔒 не видна клиенту</span>}</div>
+                    <div style={{ color: "#5a6b62", fontSize: 10.5 }}>{o.name === "fabric" ? "Материал" + (materialParts.length ? " (" + materialParts.join(", ") + ")" : "") : (o.title ?? o.name)}{o.hidden && <span title="Служебная опция: выбирает конструктор, пользователь на сайте её не видит" style={{ marginLeft: 6, color: "#8a6d1f" }}>🔒 не видна клиенту</span>}</div>
                     <div style={{ fontWeight: "bold" }}>{curText}</div>
                   </button>
                   {open && (
@@ -3381,6 +3402,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
