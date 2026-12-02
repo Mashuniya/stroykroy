@@ -166,6 +166,8 @@ export default function SketchPanel(props: {
   options?: OptionDef[];                        // для элемента: его опции (из построения)
   /** Для основы: детали текущего варианта — из них собирается силуэт (кнопка «из чертежа»). */
   buildPieces?: () => GeomPiece[];
+  /** Код алгоритма для имени файла в базе: images/<код>.png */
+  saveName?: string;
   notify: (msg: string) => void;
 }) {
   const { isBase, sketch: full, onChange: onChangeFull, roles, elementKind, candidates: candidatesFull, options = [], buildPieces, notify } = props;
@@ -181,6 +183,18 @@ export default function SketchPanel(props: {
     if (view === "front") onChangeFull(s ? { ...s, back: full?.back } : undefined);
     else onChangeFull(full ? { ...full, back: s } : undefined);
   };
+  /** Сохранить рисунок в базу алгоритмов: images/<код>.png — файл уходит в git вместе с алгоритмом. */
+  async function saveImageToBase() {
+    if (!sketch || !props.saveName) return;
+    const name = view === "back" ? props.saveName + "-back" : props.saveName;
+    if (!/^data:image\/png;base64,/i.test(sketch.src)) { notify("В базу можно сохранить только PNG."); return; }
+    try {
+      const r = await fetch("/__watch/image?name=" + encodeURIComponent(name), { method: "PUT", body: sketch.src });
+      const j = await r.json().catch(() => ({}));
+      if (j && j.ok) notify(`Рисунок сохранён: ${j.file}. Сделайте Commit и Push в VS Code — файл уйдёт в базу.`);
+      else notify((j && j.error) || "Не удалось сохранить рисунок в базу.");
+    } catch { notify("Не удалось сохранить рисунок: нет связи с мастерской."); }
+  }
   const candidates: SketchCandidate[] = candidatesFull.map((c) => ({ ...c, sketch: c.sketch ? (view === "front" ? c.sketch : c.sketch.back) : undefined }));
   const [previewIds, setPreviewIds] = useState<string[]>([]);
   const [previewVal, setPreviewVal] = useState<Record<string, string>>({});
@@ -404,6 +418,13 @@ export default function SketchPanel(props: {
           <span style={btn}>{sketch ? "Заменить рисунок" : "＋ Загрузить рисунок"}</span>
           <input data-sketch="input" type="file" accept="image/png" style={{ display: "none" }} onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         </label>
+        {sketch && props.saveName && (
+          <button data-sketch-save-base onClick={() => { void saveImageToBase(); }}
+            style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#f1f8f4" }}
+            title={"Сохранить PNG в базу алгоритмов: images/" + (view === "back" ? props.saveName + "-back" : props.saveName) + ".png — файл уйдёт в git вместе с алгоритмом"}>
+            💾 Сохранить рисунок в базу
+          </button>
+        )}
         {sketch && (
           <>
             <div style={{ color: "#5a6b62" }}>{sketch.w}×{sketch.h}, {dataUrlKb(sketch.src)} КБ. <button style={{ fontSize: 10 }} onClick={() => {

@@ -2681,6 +2681,7 @@ export default function App() {
               isBase={curKind === "base"}
               sketch={current.sketch}
               onChange={(sk) => patchCurrent({ sketch: sk })}
+          saveName={codeOf(current)}
               roles={curKind === "base" ? ELEMENT_ROLES.filter((r) => sketchElements(r.kind).length > 0).map((r) => ({ kind: r.kind, title: r.title })) : []}
               elementKind={curKind === "base" ? undefined : curKind}
               options={scriptResult.inputs.filter((i) => i.option).map((i) => ({ name: i.name, title: i.title ?? i.name, values: i.values }))}
@@ -3346,6 +3347,8 @@ export default function App() {
     </div>
   );
 }
+
+
 
 
 

@@ -90,6 +90,30 @@ function watchFolder(): Plugin {
           try { res.setHeader("Content-Type", "application/octet-stream"); res.end(fs.readFileSync(full)); } catch { json(404, { error: "Файл не найден." }); }
           return;
         }
+        if (url.pathname === "/image") {
+          if (!dir) return json(400, { error: "Папка не выбрана." });
+          const name = String(url.searchParams.get("name") ?? "").replace(/[^A-Za-z0-9_.-]/g, "");
+          if (!name) return json(400, { error: "Нет имени файла." });
+          const full = path.join(dir, "images", name + ".png");
+          if (req.method === "PUT") {
+            let body = "";
+            req.on("data", (c) => { body += c; });
+            req.on("end", () => {
+              try {
+                const m = /^data:image\/[a-z+]+;base64,(.+)$/i.exec(body);
+                if (!m) return json(400, { error: "Рисунок должен быть картинкой (PNG)." });
+                fs.mkdirSync(path.join(dir, "images"), { recursive: true });
+                fs.writeFileSync(full + ".tmp", Buffer.from(m[1], "base64"));
+                fs.renameSync(full + ".tmp", full);
+                known = scan(); // свой рисунок — не событие
+                json(200, { ok: true, file: "images/" + name + ".png" });
+              } catch (e) { json(400, { error: "Не удалось сохранить рисунок: " + String(e) }); }
+            });
+            return;
+          }
+          try { res.setHeader("Content-Type", "image/png"); res.end(fs.readFileSync(full)); } catch { json(404, { error: "Рисунок не найден." }); }
+          return;
+        }
         if (url.pathname === "/models") {
           if (!dir) return json(400, { error: "Папка не выбрана." });
           const full = path.join(dir, MODELS_FILE);
