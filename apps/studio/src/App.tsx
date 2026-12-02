@@ -646,9 +646,16 @@ export default function App() {
       if (!alive) return;
       if (full && full.length) {
         setConstructions((cur) => {
-          // то, что за это время уже перечитано из папки (есть текст), главнее сохранённого
+          // то, что за это время уже перечитано из папки (есть текст), главнее сохранённого —
+          // но витрину, фото, рисунок и настройки, которые задал человек, у сохранённой копии забираем
           const fresh = new Map(cur.filter((c) => c.script).map((c) => [c.repoFile ?? c.id, c]));
-          const out = full.map((c) => fresh.get(c.repoFile ?? c.id) ?? c);
+          const META = ["name", "shop", "photos", "sketch", "shownValues", "allowed", "required", "attached", "extra", "suppressed", "noLinks", "section", "category"] as const;
+          const withMeta = (f: SavedConstruction, saved: SavedConstruction): SavedConstruction => {
+            const out: SavedConstruction = { ...f };
+            for (const k of META) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
+            return out;
+          };
+          const out = full.map((c) => { const f = fresh.get(c.repoFile ?? c.id); return f ? withMeta(f, c) : c; });
           const have = new Set(out.map((c) => c.repoFile ?? c.id));
           for (const c of cur) if (!have.has(c.repoFile ?? c.id) && c.script) out.push(c);
           return upgradeManishka(dedupeByFile(out));
