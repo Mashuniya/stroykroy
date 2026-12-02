@@ -14,7 +14,7 @@ const BY_CODE: Record<string, OptionBlock> = {
 };
 
 // порядок внутри блока: главное — первым (для рукава — длина рукава, затем низ рукава)
-const ORDER = ["opt_8", "facing_s", "opt_24", "opt_26", "opt_81", "facing_t", "opt_5", "opt_17", "opt_facing", "opt_31", "opt_32", "ruffle", "facing_b", "opt_16", "opt_21", "opt_18"];
+const ORDER = ["opt_82", "opt_8", "facing_s", "opt_24", "opt_26", "opt_81", "facing_t", "opt_5", "opt_17", "opt_facing", "opt_31", "opt_32", "ruffle", "facing_b", "opt_16", "opt_21", "opt_18"];
 
 export function blockOf(code: string, title?: string): OptionBlock {
   const hit = BY_CODE[code];
@@ -30,4 +30,5 @@ export function blockOf(code: string, title?: string): OptionBlock {
   return "Общее";
 }
 export const optionRank = (code: string): number => { const i = ORDER.indexOf(code); return i < 0 ? 999 : i; };
+
 
