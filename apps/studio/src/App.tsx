@@ -1071,6 +1071,14 @@ export default function App() {
     showNotice(`Модель ${m.code} выставлена в каталог: ${shop.title}. ${modelsWhere()}`);
   }
   function publishCatalog() {
+    // Отметки «покупателю» есть и у основы, и у элементов: в модель (и на сайт) уходит общий список по именам опций
+    const shownAll = (bs: SavedConstruction): Record<string, number[]> => {
+      const out: Record<string, number[]> = { ...(bs.shownValues ?? {}) };
+      for (const r of ELEMENT_ROLES) for (const e of allowedElements(constructions, bs, r.kind)) {
+        for (const [k, v] of Object.entries(e.shownValues ?? {})) if (!out[k] || !out[k].length) out[k] = v;
+      }
+      return out;
+    };
     const bases = constructions.filter((c) => (c.kind ?? "base") === "base" && c.category);
     const products = bases.map((b) => {
       const elements: Record<string, { id: string; name: string; script: string; photos: string[]; sketch: unknown }[]> = {};
@@ -1089,7 +1097,7 @@ export default function App() {
         currency: "RUB",
         photos: sh.photos ?? [],
       };
-      return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: b.shownValues ?? {} };
+      return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: shownAll(b) };
     });
     // Сохранённые модели: та же структура, что у изделий, плюс снимок настроек (размер, опции, прибавки).
     // Сайт создаёт из них товар, а движок применяет настройки как значения по умолчанию.
@@ -1135,7 +1143,7 @@ export default function App() {
           photos: modelPhotos,
         },
         sketch: base.sketch ?? null,
-        shownValues: base.shownValues ?? {},
+        shownValues: shownAll(base),
         defaults: {
           figure: o.figureId || null,
           height: o.height, bust: o.bust,
@@ -3334,11 +3342,19 @@ export default function App() {
                           onToggle={(n) => toggleShownValue(gid, o.name, n, o.values ? o.values.map((v) => (typeof v === "number" ? v : v[0])) : [])} />
                       ) : o.values ? o.values.map((v) => {
                         const val = typeof v === "number" ? v : v[0];
+                        const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
+                        const on = !sv || sv.length === 0 || sv.includes(val);
                         return (
-                          <button key={val} data-opt-value={val} onClick={() => { setInputValue(o.name, val, gid); setOpenOpt(null); }}
-                            style={{ display: "block", width: "100%", textAlign: "left", fontSize: 12, padding: "3px 6px", marginTop: 2, cursor: "pointer", borderRadius: 4, border: "1px solid " + (val === o.value ? "#2f6f4f" : "#d5e0d9"), background: val === o.value ? "#dff0e5" : "#fff" }}>
-                            {label(v)}
-                          </button>
+                          <div key={val} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                            <button data-opt-value={val} onClick={() => { setInputValue(o.name, val, gid); setOpenOpt(null); }}
+                              style={{ flex: 1, textAlign: "left", fontSize: 12, padding: "3px 6px", cursor: "pointer", borderRadius: 4, border: "1px solid " + (val === o.value ? "#2f6f4f" : "#d5e0d9"), background: val === o.value ? "#dff0e5" : "#fff" }}>
+                              {label(v)}
+                            </button>
+                            <label title="Показывать этот вариант покупателю на сайте" style={{ fontSize: 9.5, color: "#5a6b62", display: "flex", alignItems: "center", gap: 3, cursor: "pointer", whiteSpace: "nowrap" }}>
+                              <input type="checkbox" data-opt-check={val} checked={on}
+                                onChange={() => toggleShownValue(gid, o.name, val, o.values!.map((x) => (typeof x === "number" ? x : x[0])))} />покупателю
+                            </label>
+                          </div>
                         );
                       }) : (
                         <>
@@ -3409,6 +3425,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
