@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -667,6 +667,37 @@ export default function App() {
   }, []);
   useEffect(() => { if (!storeReady) return; saveConstructions(constructions); try { localStorage.setItem("stroykroy.sweatSeeded2", "1"); localStorage.setItem(MANISHKA_SEEDED_KEY, "1"); localStorage.setItem(EMKO_SEEDED_KEY, "1"); } catch { /* ok */ } }, [constructions, storeReady]);
   useEffect(() => { saveSelectedId(currentId); }, [currentId]);
+  // Рисунок из базы (images/<код>.png) подхватывается при открытии алгоритма, если своего рисунка
+  // в браузере ещё нет: так рисунок «ездит» вместе с алгоритмом через git.
+  useEffect(() => {
+    if (!storeReady || !current) return;
+    const code = current.repoFile ? current.repoFile.replace(/^.*\//, "").replace(/\.(rb|alg)$/i, "") : current.name;
+    if (!code || current.sketch?.src) return;
+    let alive = true;
+    const read = async (name: string): Promise<{ src: string; w: number; h: number } | null> => {
+      try {
+        const r = await fetch("/__watch/image?name=" + encodeURIComponent(name));
+        if (!r.ok) return null;
+        const blob = await r.blob();
+        const src: string = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+        const d = await new Promise<{ w: number; h: number }>((res) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res({ w: 0, h: 0 }); im.src = src; });
+        return { src, w: d.w, h: d.h };
+      } catch { return null; }
+    };
+    void (async () => {
+      const front = await read(code);
+      if (!alive || !front) return;
+      const back = await read(code + "-back");
+      setConstructions((prev) => prev.map((c) => {
+        if (c.id !== current.id || (c.sketch && c.sketch.src)) return c;
+        const sk = { ...(c.sketch ?? {}), src: front.src, w: front.w, h: front.h };
+        if (back) sk.back = { ...(c.sketch?.back ?? {}), src: back.src, w: back.w, h: back.h } as never;
+        return { ...c, sketch: sk };
+      }));
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, storeReady]);
 
   function setScript(next: string) {
     setConstructions((prev) => prev.map((c) => (c.id === currentId ? { ...c, script: next } : c)));
