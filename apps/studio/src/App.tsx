@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1189,6 +1189,9 @@ export default function App() {
     const g: { id: string; title: string | null; inputs: typeof chain.own.inputs }[] = [{ id: currentId, title: null, inputs: live(chain.own).filter((i) => hasSleeve || curKind !== "base" || !/рукав/i.test(i.title ?? "")) }];
     // с рукавом пройму не обрабатывают — «Обработка проймы» основы уходит, у рукава остаётся его «низ рукава»
     if (hasSleeve) g[0].inputs = g[0].inputs.filter((i) => i.name !== "facing_s" && i.name !== "opt_8");
+    // «Ткань» (fabric) — параметр деталей (рукав, воротник, манжета): пока ни одна не подключена, у основы его не показываем
+    const fabricAttached = chain.elements.some((e) => e.result.inputs.some((i) => i.option && i.name === "fabric"));
+    if (!fabricAttached) g[0].inputs = g[0].inputs.filter((i) => i.name !== "fabric");
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
     // опции общие для всего изделия: одна и та же показывается один раз — в группе элемента, который её тоже объявляет
     // (например, «Ткань» у манжеты и окантовки), а не отдельно среди настроек основы
@@ -3378,6 +3381,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 

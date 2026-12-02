@@ -1,5 +1,5 @@
-/** Блоки опций в правой панели: горловина и все её настройки, рукав и пройма и т. д. */
-export const OPTION_BLOCKS = ["Общее", "Ткань", "Горловина", "Рукав и пройма", "Низ", "Пояс", "Застёжка", "Карманы"] as const;
+﻿/** Блоки опций в правой панели: горловина и все её настройки, рукав и пройма и т. д. */
+export const OPTION_BLOCKS = ["Общее", "Горловина", "Рукав и пройма", "Ткань", "Низ", "Пояс", "Застёжка", "Карманы"] as const;
 export type OptionBlock = typeof OPTION_BLOCKS[number];
 
 const BY_CODE: Record<string, OptionBlock> = {
@@ -30,3 +30,4 @@ export function blockOf(code: string, title?: string): OptionBlock {
   return "Общее";
 }
 export const optionRank = (code: string): number => { const i = ORDER.indexOf(code); return i < 0 ? 999 : i; };
+
