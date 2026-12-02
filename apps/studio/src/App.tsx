@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -652,7 +652,7 @@ export default function App() {
           const META = ["name", "shop", "photos", "sketch", "shownValues", "allowed", "required", "attached", "extra", "suppressed", "noLinks", "section", "category"] as const;
           const withMeta = (f: SavedConstruction, saved: SavedConstruction): SavedConstruction => {
             const out: SavedConstruction = { ...f };
-            for (const k of META) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
+            for (const k of META) if (saved[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = saved[k];
             return out;
           };
           const out = full.map((c) => { const f = fresh.get(c.repoFile ?? c.id); return f ? withMeta(f, c) : c; });
@@ -3346,6 +3346,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
