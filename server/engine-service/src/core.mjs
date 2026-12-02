@@ -292,6 +292,10 @@ function optionList(ch, base, model = null) {
     if (names && !names.has(i.name)) continue;
     // С рукавом пройму не обрабатывают: у основы «Обработка проймы» уходит, вступает обработка рукава (тот же параметр у элемента)
     if (gi === 0 && sleeveOn && (i.name === "facing_s" || i.name === "opt_8" || i.name === "opt_81")) continue;
+    // Вид спинки: «капля» — при 0; при швах (1, 2) — молния и длина застёжки
+    const backView = (ch.own.inputs || []).find((x) => x.name === "opt_18")?.value;
+    if (i.name === "opt_7" && !(backView === 0 || backView === 1 || backView === 2)) continue;
+    if ((i.name === "opt_21" || i.name === "opt_22") && !(backView === 1 || backView === 2)) continue;
     let vals = i.values ? i.values.map((v) => (typeof v === "number" ? { value: v, label: String(v) } : { value: v[0], label: v[1] })) : null;
     // opt_8 — общий параметр «рукав или пройма»: с рукавом только длины рукава (1–6), без рукава — обработка проймы (0, 11–13)
     if (vals && i.name === "opt_8") {
@@ -818,6 +822,7 @@ export function selfTestText(reports) {
   }
   return out.join("\n");
 }
+
 
 
 

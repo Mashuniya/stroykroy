@@ -1192,6 +1192,13 @@ export default function App() {
     // «Ткань» (fabric) — параметр деталей (рукав, воротник, манжета): пока ни одна не подключена, у основы его не показываем
     const fabricAttached = chain.elements.some((e) => e.result.inputs.some((i) => i.option && i.name === "fabric"));
     if (!fabricAttached) g[0].inputs = g[0].inputs.filter((i) => i.name !== "fabric");
+    // Вид спинки: «капля» (opt_7) — при 0; при швах (1, 2) — молния (opt_21) и длина застёжки (opt_22)
+    const backView = chain.own.inputs.find((i) => i.name === "opt_18")?.value;
+    g[0].inputs = g[0].inputs.filter((i) => {
+      if (i.name === "opt_7") return backView === 0 || backView === 1 || backView === 2;
+      if (i.name === "opt_21" || i.name === "opt_22") return backView === 1 || backView === 2;
+      return true;
+    });
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
     // опции общие для всего изделия: одна и та же показывается один раз — в группе элемента, который её тоже объявляет
     // (например, «Ткань» у манжеты и окантовки), а не отдельно среди настроек основы
@@ -3402,6 +3409,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
