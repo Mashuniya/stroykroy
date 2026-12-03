@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+﻿import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -197,16 +197,21 @@ export default function SketchPanel(props: {
       notify("Рисунок загружен из базы.");
     } catch { notify("Не удалось загрузить рисунок из базы."); }
   }
+  /** Положить PNG в базу алгоритмов: images/<имя>.png (ошибку показываем, только если silent=false). */
+  async function postImage(name: string | undefined, src: string, silent = true) {
+    if (!props.saveName || !name || !/^data:image\/png;base64,/i.test(src)) return;
+    try {
+      const r = await fetch("/__watch/image?name=" + encodeURIComponent(name), { method: "PUT", body: src });
+      const j = await r.json().catch(() => ({}));
+      if (j && j.ok) { if (!silent) notify(`Рисунок сохранён: ${j.file}. Перезапустите мастерскую (ярлык «Мастерская СтройКрой») — она сама отправит рисунок в базу.`); }
+      else if (!silent) notify((j && j.error) || "Не удалось сохранить рисунок в базу.");
+    } catch { if (!silent) notify("Не удалось сохранить рисунок: нет связи с мастерской."); }
+  }
   async function saveImageToBase() {
     if (!sketch || !props.saveName) return;
     const name = view === "back" ? props.saveName + "-back" : props.saveName;
     if (!/^data:image\/png;base64,/i.test(sketch.src)) { notify("В базу можно сохранить только PNG."); return; }
-    try {
-      const r = await fetch("/__watch/image?name=" + encodeURIComponent(name), { method: "PUT", body: sketch.src });
-      const j = await r.json().catch(() => ({}));
-      if (j && j.ok) notify(`Рисунок сохранён: ${j.file}. Перезапустите мастерскую (ярлык «Мастерская СтройКрой») — она сама отправит рисунок в базу.`);
-      else notify((j && j.error) || "Не удалось сохранить рисунок в базу.");
-    } catch { notify("Не удалось сохранить рисунок: нет связи с мастерской."); }
+    await postImage(name, sketch.src, false);
   }
   const candidates: SketchCandidate[] = candidatesFull.map((c) => ({ ...c, sketch: c.sketch ? (view === "front" ? c.sketch : c.sketch.back) : undefined }));
   const [previewIds, setPreviewIds] = useState<string[]>([]);
@@ -288,6 +293,8 @@ export default function SketchPanel(props: {
     try {
       const r = await sketchToDataUrl(f);
       onChange({ ...(sketch ?? {}), ...r, anchors: sketch?.anchors, points: sketch?.points });
+      // сразу кладём в базу: Nastya/коллеге не нужно помнить про вторую кнопку
+      void postImage(view === "back" ? props.saveName + "-back" : props.saveName, r.src);
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
   }
   async function uploadVariant(key: string, files: FileList | null) {
@@ -308,10 +315,12 @@ export default function SketchPanel(props: {
       if (which === "front") {
         const base = full ?? (r as Sketch);
         onChangeFull({ ...base, ...r, back: full?.back, anchors: full?.anchors, points: full?.points });
+        void postImage(props.saveName, r.src);
       } else {
         if (!full) { notify("Сначала загрузите рисунок переда"); return; }
         const back = full.back ?? (r as Sketch);
         onChangeFull({ ...full, back: { ...back, ...r, anchors: full.back?.anchors, points: full.back?.points } });
+        void postImage(props.saveName + "-back", r.src);
       }
       setView(which);
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
@@ -538,6 +547,8 @@ export default function SketchPanel(props: {
     </details>
   );
 }
+
+
 
 
 
