@@ -1245,6 +1245,9 @@ export default function App() {
     const fromFile = c.repoFile ? c.repoFile.replace(/^.*\//, "").replace(/\.(rb|alg)$/i, "") : "";
     const raw = (fromFile || c.name || c.id).trim();
     const tr: Record<string, string> = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "c", ч: "ch", ш: "sh", щ: "shch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya" };
+    // если в названии есть код алгоритма (JBD41001, JRK41001) — берём его: файлы в базе называются по коду
+    const code = raw.match(/[A-Za-z]{2,}\\d{3,}/);
+    if (code) return code[0].toUpperCase();
     const latin = [...raw.toLowerCase()].map((ch) => tr[ch] ?? ch).join("");
     return (latin.replace(/[^a-z0-9_.-]/g, "").replace(/^[.-]+/, "") || c.id);
   };
@@ -3434,6 +3437,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
