@@ -294,7 +294,7 @@ export default function SketchPanel(props: {
       const r = await sketchToDataUrl(f);
       onChange({ ...(sketch ?? {}), ...r, anchors: sketch?.anchors, points: sketch?.points });
       // сразу кладём в базу: Nastya/коллеге не нужно помнить про вторую кнопку
-      void postImage(view === "back" ? props.saveName + "-back" : props.saveName, r.src);
+      void postImage(view === "back" ? props.saveName + "-back" : props.saveName, r.src, false);
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
   }
   async function uploadVariant(key: string, files: FileList | null) {
@@ -315,12 +315,12 @@ export default function SketchPanel(props: {
       if (which === "front") {
         const base = full ?? (r as Sketch);
         onChangeFull({ ...base, ...r, back: full?.back, anchors: full?.anchors, points: full?.points });
-        void postImage(props.saveName, r.src);
+        void postImage(props.saveName, r.src, false);
       } else {
         if (!full) { notify("Сначала загрузите рисунок переда"); return; }
         const back = full.back ?? (r as Sketch);
         onChangeFull({ ...full, back: { ...back, ...r, anchors: full.back?.anchors, points: full.back?.points } });
-        void postImage(props.saveName + "-back", r.src);
+        void postImage(props.saveName + "-back", r.src, false);
       }
       setView(which);
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
@@ -547,6 +547,7 @@ export default function SketchPanel(props: {
     </details>
   );
 }
+
 
 
 

@@ -1239,6 +1239,15 @@ export default function App() {
   // --- Заказ: набор алгоритмов, опций и прибавок изделия в .xlsx ---
   const EXTRA_TITLE = "Доп. элементы", AUTO_TITLE = "Автоподключение";
   const codeOf = (c: SavedConstruction) => (c.repoFile ? c.repoFile.replace(/^.*\//, "").replace(/\.(rb|alg)$/i, "") : c.name);
+  // Имя файла рисунка в базе: из имени файла алгоритма, иначе транслит названия, иначе id построения.
+  // Без этого русские названия превращались в пустое имя и рисунок не сохранялся.
+  const imageNameFor = (c: SavedConstruction): string => {
+    const fromFile = c.repoFile ? c.repoFile.replace(/^.*\//, "").replace(/\.(rb|alg)$/i, "") : "";
+    const raw = (fromFile || c.name || c.id).trim();
+    const tr: Record<string, string> = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "c", ч: "ch", ш: "sh", щ: "shch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya" };
+    const latin = [...raw.toLowerCase()].map((ch) => tr[ch] ?? ch).join("");
+    return (latin.replace(/[^a-z0-9_.-]/g, "").replace(/^[.-]+/, "") || c.id);
+  };
   const orderBase = curKind === "base" ? current : null;
   // Всё, что входит в заказ/модель, из того, что сейчас на экране
   function collectOrder(title: string): OrderOut | null {
@@ -2751,7 +2760,7 @@ export default function App() {
               isBase={curKind === "base"}
               sketch={current.sketch}
               onChange={(sk) => patchCurrent({ sketch: sk })}
-          saveName={codeOf(current)}
+          saveName={imageNameFor(current)}
               roles={curKind === "base" ? ELEMENT_ROLES.filter((r) => sketchElements(r.kind).length > 0).map((r) => ({ kind: r.kind, title: r.title })) : []}
               elementKind={curKind === "base" ? undefined : curKind}
               options={scriptResult.inputs.filter((i) => i.option).map((i) => ({ name: i.name, title: i.title ?? i.name, values: i.values }))}
@@ -3425,6 +3434,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
