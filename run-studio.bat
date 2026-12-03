@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 rem Мастерская одним двойным щелчком: обновления из git, закрытие старой копии, сборка движка, запуск, браузер.
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
@@ -50,6 +50,8 @@ if not "%~1"=="updated" (
     git -C "!BASE!" diff --cached --quiet
     if errorlevel 1 (
       echo Отправляю рисунки в базу...
+      git -C "!BASE!" config user.name >nul 2>&1 || git -C "!BASE!" config user.name "Мастерская СтройКрой"
+      git -C "!BASE!" config user.email >nul 2>&1 || git -C "!BASE!" config user.email "studio@stroykroy.local"
       git -C "!BASE!" commit -m "рисунки для сайта" >nul 2>&1
       git -C "!BASE!" push
       if errorlevel 1 (
@@ -95,4 +97,5 @@ call npm run dev --workspace=apps/studio -- --open
 echo.
 echo Мастерская остановлена. Окно закроется само.
 "%SystemRoot%\System32\timeout.exe" /t 30
+
 
