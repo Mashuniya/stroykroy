@@ -183,7 +183,20 @@ export default function SketchPanel(props: {
     if (view === "front") onChangeFull(s ? { ...s, back: full?.back } : undefined);
     else onChangeFull(full ? { ...full, back: s } : undefined);
   };
-  /** Сохранить рисунок в базу алгоритмов: images/<код>.png — файл уходит в git вместе с алгоритмом. */
+  /** Взять рисунок из базы (images/<код>.png) — например, если коллега его обновил. */
+  async function loadImageFromBase() {
+    if (!props.saveName) return;
+    const name = view === "back" ? props.saveName + "-back" : props.saveName;
+    try {
+      const r = await fetch("/__watch/image?name=" + encodeURIComponent(name));
+      if (!r.ok) { notify("В базе нет рисунка для этого алгоритма."); return; }
+      const blob = await r.blob();
+      const src: string = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+      const d = await new Promise<{ w: number; h: number }>((res) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res({ w: 0, h: 0 }); im.src = src; });
+      onChange({ ...(sketch ?? {}), src, w: d.w, h: d.h } as Sketch);
+      notify("Рисунок загружен из базы.");
+    } catch { notify("Не удалось загрузить рисунок из базы."); }
+  }
   async function saveImageToBase() {
     if (!sketch || !props.saveName) return;
     const name = view === "back" ? props.saveName + "-back" : props.saveName;
@@ -423,6 +436,13 @@ export default function SketchPanel(props: {
             style={{ ...btn, fontWeight: "bold", borderColor: "#2f6f4f", background: "#f1f8f4" }}
             title={"Сохранить PNG в базу алгоритмов: images/" + (view === "back" ? props.saveName + "-back" : props.saveName) + ".png — файл уйдёт в git вместе с алгоритмом"}>
             💾 Сохранить рисунок в базу
+          </button>
+        )}
+        {props.saveName && (
+          <button data-sketch-load-base onClick={() => { void loadImageFromBase(); }}
+            style={{ ...btn }}
+            title={"Взять рисунок из базы: images/" + (view === "back" ? props.saveName + "-back" : props.saveName) + ".png — например, если коллега его обновил"}>
+            ⬇ Загрузить из базы
           </button>
         )}
         {sketch && (
