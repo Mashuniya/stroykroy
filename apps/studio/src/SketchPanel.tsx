@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
-import { NECKLINES, necklineLayerSvg } from "./necklines.js";
 
 /** Детали построения — то, из чего собирается силуэт. */
 type GeomPiece = { name: string; outline: { points: { x: number; y: number }[] }; area?: number };
@@ -304,22 +303,6 @@ export default function SketchPanel(props: {
       setView(which);
     } catch (e) { notify(`Рисунок «${f.name}»: ${(e as Error).message}`); }
   }
-  /** Готовая плоская горловина: слой генерируется в размере основы и кладётся поверх. */
-  async function pickNeckline(key: string, id: string) {
-    if (!sketch || !isBase) return;
-    if (!id) {
-      const vs = { ...(sketch.variants ?? {}) }; delete vs[key];
-      onChange({ ...sketch, variants: vs });
-      return;
-    }
-    const shape = NECKLINES.find((n) => n.id === id);
-    if (!shape) return;
-    try {
-      const svg = necklineLayerSvg(sketch.w, sketch.h, shape, view);
-      const r = await svgToPngDataUrl(svg, sketch.w, sketch.h);
-      onChange({ ...sketch, variantMode: "overlay", variants: { ...(sketch.variants ?? {}), [key]: { ...r, neckline: shape.id } } });
-    } catch (e) { notify("Горловина: " + ((e as Error).message || String(e))); }
-  }
   const setVariantPoint = (key: string, idx: number, pt: SketchPt) => {
     if (!sketch) return;
     const v = sketch.variants?.[key];
@@ -486,15 +469,6 @@ export default function SketchPanel(props: {
                         <details key={k} data-variant={k} open={false} style={{ border: "1px solid #dfe8e2", borderRadius: 4, padding: "2px 6px" }}>
                           <summary style={{ cursor: "pointer" }}>{v ? "✓ " : ""}значение {k}{v && !isBase && !(v.points?.[0] && v.points?.[1]) ? " — поставьте две точки" : ""}</summary>
                           <div style={{ display: "grid", gap: 4, marginTop: 4 }}>
-                            {isBase && (
-                              <label style={{ display: "grid", gap: 2 }}>
-                                <span style={{ color: "#5a6b62" }}>готовая горловина:</span>
-                                <select data-neckline={k} value={v?.neckline ?? ""} onChange={(e) => { void pickNeckline(k, e.target.value); }}>
-                                  <option value="">— без слоя (основа)</option>
-                                  {NECKLINES.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
-                                </select>
-                              </label>
-                            )}
                             <label style={{ display: "inline-block" }}>
                               <span style={btn}>{v ? "Заменить рисунок" : "＋ Загрузить рисунок"}</span>
                               <input type="file" accept="image/png" style={{ display: "none" }} onChange={(e) => { void uploadVariant(k, e.target.files); e.target.value = ""; }} />
