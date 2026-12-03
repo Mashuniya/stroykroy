@@ -57,7 +57,7 @@ export interface Sketch {
   back?: Sketch;
 }
 /** Рисунок элемента для одного значения опции. */
-export interface SketchVariant { src: string; w: number; h: number; points?: (SketchPt | null)[] }
+export interface SketchVariant { src: string; w: number; h: number; points?: (SketchPt | null)[]; neckline?: string }
 
 /** Витрина: то, что покупатель видит в магазине на странице лекал. */
 export interface ShopInfo {
