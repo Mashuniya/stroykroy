@@ -909,6 +909,15 @@ export default function App() {
       return { ...c, shownValues: shown };
     }));
   }
+  /** Сбросить отметки «покупателю» у опции: вернуть умолчание (у горловин — 101, у остальных — все значения). */
+  function resetShownValues(id: string, opt: string) {
+    setConstructions((prev) => prev.map((c) => {
+      if (c.id !== id) return c;
+      const shown = { ...(c.shownValues ?? {}) };
+      delete shown[opt];
+      return { ...c, shownValues: shown };
+    }));
+  }
   // Изделие собирается из элементов: основа + рукав + воротник… Основа отдаёт export_*, элементы принимают import_* (chain.ts)
   const chain = useMemo(() => runChain(constructions, current, M, P, effVals, runSettings), [constructions, current, M, P, effVals, runSettings]);
   // С рукавом «Длина рукава» (opt_8) должна быть длиной, а не обработкой проймы (11–13): подставляем первую длину
@@ -3337,6 +3346,13 @@ export default function App() {
                           </label>
                         );
                       })()}
+                      <div style={{ margin: "2px 0 6px" }}>
+                        <button data-shown-reset onClick={() => resetShownValues(gid, o.name)}
+                          title="Вернуть галочки к умолчанию: у горловин — только 101, у остальных опций — все значения"
+                          style={{ fontSize: 10.5, color: "#5a6b62", background: "#fff", border: "1px solid #d5e0d9", borderRadius: 4, padding: "1px 8px", cursor: "pointer" }}>
+                          ↺ Сбросить галочки
+                        </button>
+                      </div>
                       {o.hidden && <div style={{ fontSize: 10.5, color: "#8a6d1f", marginBottom: 4 }}>🔒 служебная опция модели — покупателю не показывается в любом случае</div>}
                       {o.values && (o.name === "opt_5" || o.name === "opt_6" || o.name === "opt_31") ? (
                         <NeckThumbs which={o.name === "opt_5" ? "front" : o.name === "opt_6" ? "back" : "hem"} current={o.value}
