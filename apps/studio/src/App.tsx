@@ -2764,6 +2764,7 @@ export default function App() {
               sketch={current.sketch}
               onChange={(sk) => patchCurrent({ sketch: sk })}
           saveName={imageNameFor(current)}
+          saveWarning={current.id === EMKO_BUILTIN_ID ? "Это встроенное построение («ЕМКО СЭВ — платье»), а не алгоритм из папки. Выберите в списке слева нужный алгоритм (например, JBD41001) — тогда рисунок сохранится как images/JBD41001.png." : undefined}
               roles={curKind === "base" ? ELEMENT_ROLES.filter((r) => sketchElements(r.kind).length > 0).map((r) => ({ kind: r.kind, title: r.title })) : []}
               elementKind={curKind === "base" ? undefined : curKind}
               options={scriptResult.inputs.filter((i) => i.option).map((i) => ({ name: i.name, title: i.title ?? i.name, values: i.values }))}
@@ -3437,6 +3438,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 

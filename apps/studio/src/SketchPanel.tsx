@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -168,6 +168,8 @@ export default function SketchPanel(props: {
   buildPieces?: () => GeomPiece[];
   /** Код алгоритма для имени файла в базе: images/<код>.png */
   saveName?: string;
+  /** Предупреждение рядом с кнопкой сохранения (например, открыто встроенное построение, а не алгоритм). */
+  saveWarning?: string;
   notify: (msg: string) => void;
 }) {
   const { isBase, sketch: full, onChange: onChangeFull, roles, elementKind, candidates: candidatesFull, options = [], buildPieces, notify } = props;
@@ -446,6 +448,12 @@ export default function SketchPanel(props: {
             title={"Сохранить PNG в базу алгоритмов: images/" + (view === "back" ? props.saveName + "-back" : props.saveName) + ".png — файл уйдёт в git вместе с алгоритмом"}>
             💾 Сохранить рисунок в базу
           </button>
+        )}
+        {props.saveName && (
+          <span data-sketch-save-name style={{ fontSize: 10.5, color: "#5a6b62" }}>в базу: images/{view === "back" ? props.saveName + "-back" : props.saveName}.png</span>
+        )}
+        {props.saveWarning && (
+          <div data-sketch-save-warn style={{ fontSize: 10.5, color: "#8a6d1f", background: "#fff8e6", border: "1px solid #e6d28a", borderRadius: 4, padding: "3px 6px" }}>{props.saveWarning}</div>
         )}
         {props.saveName && (
           <button data-sketch-load-base onClick={() => { void loadImageFromBase(); }}
