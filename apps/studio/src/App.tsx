@@ -901,7 +901,9 @@ export default function App() {
     setConstructions((prev) => prev.map((c) => {
       if (c.id !== id) return c;
       const cur = c.shownValues?.[opt];
-      const set = new Set(cur && cur.length ? cur : all);
+      // если явного выбора нет (или сохранён «все значения») — берём умолчание: у горловин только 101
+      const base = cur && cur.length && cur.length < all.length ? cur : (opt === "opt_5" || opt === "opt_6") ? [101] : all;
+      const set = new Set(base);
       if (set.has(v)) set.delete(v); else set.add(v);
       const shown = { ...(c.shownValues ?? {}) };
       if (set.size === 0 || set.size === all.length) delete shown[opt];
