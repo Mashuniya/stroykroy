@@ -22,9 +22,10 @@ const X1 = 0.708;
 const BOTTOM = 0.24;
 
 /** SVG-слой горловины в размере основы (прозрачный фон, белая заливка, чёрная линия). */
-export function necklineLayerSvg(w: number, h: number, shape: NecklineShape): string {
+export function necklineLayerSvg(w: number, h: number, shape: NecklineShape, view: "front" | "back" = "front"): string {
   const x0 = X0 * w, x1 = X1 * w, mid = (x0 + x1) / 2;
-  const depth = shape.depth * h;
+  // спинка обычно менее глубокая, чем перед
+  const depth = shape.depth * h * (view === "back" ? 0.8 : 1);
   let d: string;
   if (shape.id === "v") d = `M ${x0} 0 L ${mid} ${depth} L ${x1} 0`;
   else if (shape.id === "square") d = `M ${x0} 0 L ${x0} ${depth} L ${x1} ${depth} L ${x1} 0`;

@@ -315,7 +315,7 @@ export default function SketchPanel(props: {
     const shape = NECKLINES.find((n) => n.id === id);
     if (!shape) return;
     try {
-      const svg = necklineLayerSvg(sketch.w, sketch.h, shape);
+      const svg = necklineLayerSvg(sketch.w, sketch.h, shape, view);
       const r = await svgToPngDataUrl(svg, sketch.w, sketch.h);
       onChange({ ...sketch, variantMode: "overlay", variants: { ...(sketch.variants ?? {}), [key]: { ...r, neckline: shape.id } } });
     } catch (e) { notify("Горловина: " + ((e as Error).message || String(e))); }
