@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 cd /d "%~dp0"
 title Проверка рисунков
@@ -28,10 +28,12 @@ if errorlevel 1 (
   git -C "%BASE%" config user.name >nul 2>&1 || git -C "%BASE%" config user.name "Мастерская СтройКрой"
   git -C "%BASE%" config user.email >nul 2>&1 || git -C "%BASE%" config user.email "studio@stroykroy.local"
   git -C "%BASE%" commit -m "рисунки для сайта" 2>&1
-  git -C "%BASE%" push 2>&1
 ) else (
-  echo В images нет изменений — сохранять нечего.
+  echo Новых файлов нет — уже закоммичено, пробую отправить.
 )
+echo === Push ===
+git -C "%BASE%" push 2>&1
+if errorlevel 1 echo Push не прошёл — смотрите текст выше.
 goto :end
 
 :nobase
@@ -45,3 +47,4 @@ goto :end
 echo.
 echo Скопируйте текст этого окна (или снимок экрана) и отправьте разработчику.
 pause
+
