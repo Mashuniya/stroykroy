@@ -1,10 +1,11 @@
-@echo off
+﻿@echo off
 rem Мастерская одним двойным щелчком: обновления из git, закрытие старой копии, сборка движка, запуск, браузер.
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 title Мастерская СтройКрой - не закрывайте это окно
 set "PORT=1420"
+for /f %%h in ('git rev-parse --short HEAD 2^>nul') do echo Версия мастерской: %%h
 echo Папка мастерской: %~dp0
 echo.
 
@@ -98,5 +99,6 @@ call npm run dev --workspace=apps/studio -- --open
 echo.
 echo Мастерская остановлена. Окно закроется само.
 "%SystemRoot%\System32\timeout.exe" /t 30
+
 
 

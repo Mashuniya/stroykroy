@@ -3375,7 +3375,9 @@ export default function App() {
                       ) : o.values ? o.values.map((v) => {
                         const val = typeof v === "number" ? v : v[0];
                         const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
-                        const on = sv && sv.length ? sv.includes(val) : (o.name === "opt_5" || o.name === "opt_6") ? val === 101 : true;
+                        const allLen = o.values ? o.values.length : 0;
+                        const eff = sv && sv.length && sv.length < allLen ? sv : null;
+                        const on = eff ? eff.includes(val) : (o.name === "opt_5" || o.name === "opt_6") ? val === 101 : true;
                         return (
                           <div key={val} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                             <button data-opt-value={val} onClick={() => { setInputValue(o.name, val, gid); setOpenOpt(null); }}
