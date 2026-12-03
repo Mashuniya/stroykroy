@@ -1173,8 +1173,9 @@
         var cur = String(it.value) === String(o.value);
         var b = h('button', { type: 'button', class: 'sk-vars__item' + (cur ? ' is-current' : ''), title: it.label });
         b.innerHTML = it.svg;
-        var lab = it.label && !/^вариант \d/.test(it.label) ? it.label : String(it.value);
-        b.appendChild(h('span', { class: 'sk-vars__label', text: lab }));
+        // Номера вариантов покупателю не показываем — подписи только у названных форм
+        var lab = it.label && !/^вариант \d/.test(String(it.label)) && !/^\d+$/.test(String(it.label).trim()) ? it.label : '';
+        if (lab) b.appendChild(h('span', { class: 'sk-vars__label', text: lab }));
         b.addEventListener('click', function () {
           pendingPrev = JSON.parse(JSON.stringify(sel));
           sel.options[o.name] = Number(it.value);

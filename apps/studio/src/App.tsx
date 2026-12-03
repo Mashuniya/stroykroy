@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1077,6 +1077,9 @@ export default function App() {
       for (const r of ELEMENT_ROLES) for (const e of allowedElements(constructions, bs, r.kind)) {
         for (const [k, v] of Object.entries(e.shownValues ?? {})) if (!out[k] || !out[k].length) out[k] = v;
       }
+      // По умолчанию у горловин покупателю открыт только 101 — остальные отмечаются галочками
+      if (!out.opt_5 || !out.opt_5.length) out.opt_5 = [101];
+      if (!out.opt_6 || !out.opt_6.length) out.opt_6 = [101];
       return out;
     };
     const bases = constructions.filter((c) => (c.kind ?? "base") === "base" && c.category);
@@ -3351,12 +3354,12 @@ export default function App() {
                             const ch2 = runChain(constructions, current, M, P, v2, st); const er = ch2.own.ошибка ?? ch2.elements.find((e) => e.result.ошибка)?.result.ошибка; if (er) throw new Error(er.message); return ch2.pieces as never;
                           }}
                           onPick={(n) => { setInputValue(o.name, n, gid); setOpenOpt(null); }}
-                          checked={(n) => { const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name]; return !sv || sv.length === 0 || sv.includes(n); }}
+                          checked={(n) => { const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name]; if (sv && sv.length) return sv.includes(n); return (o.name === "opt_5" || o.name === "opt_6") ? n === 101 : true; }}
                           onToggle={(n) => toggleShownValue(gid, o.name, n, o.values ? o.values.map((v) => (typeof v === "number" ? v : v[0])) : [])} />
                       ) : o.values ? o.values.map((v) => {
                         const val = typeof v === "number" ? v : v[0];
                         const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
-                        const on = !sv || sv.length === 0 || sv.includes(val);
+                        const on = sv && sv.length ? sv.includes(val) : (o.name === "opt_5" || o.name === "opt_6") ? val === 101 : true;
                         return (
                           <div key={val} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                             <button data-opt-value={val} onClick={() => { setInputValue(o.name, val, gid); setOpenOpt(null); }}
@@ -3438,6 +3441,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
