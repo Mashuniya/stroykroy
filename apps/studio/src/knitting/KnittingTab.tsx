@@ -1749,6 +1749,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     }
   }
 
+  function deleteFromLibrary(id: string, name: string) {
+    if (!window.confirm("Удалить рисунок «" + name + "» из библиотеки? Он исчезнет со всех деталей.")) return;
+    const nextLibrary = library.filter((p) => p.id !== id);
+    const nextAssignments: Assignments = {};
+    for (const [piece, a] of Object.entries(assignments)) if (a.patternId !== id) nextAssignments[piece] = a;
+    if (commitAyab(nextLibrary, nextAssignments)) setAyabError(null);
+  }
+
   async function downloadAyab() {
     if (!sel || !pattern) return;
     setAyabError(null);
@@ -2172,6 +2180,13 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                           </button>
                           <button type="button" className="kn-btn" onClick={removeAyab}>
                             Убрать с детали
+                          </button>
+                          <button
+                            type="button"
+                            className="kn-btn"
+                            onClick={() => deleteFromLibrary(pattern.id, pattern.name)}
+                          >
+                            Удалить из библиотеки
                           </button>
                         </div>
                       </div>
