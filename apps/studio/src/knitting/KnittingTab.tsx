@@ -7,6 +7,7 @@ import {
   type PieceAnalysis,
   type PieceLike,
 } from "./engine";
+import { parseDak, toBitPattern } from "./dakImport";
 import "./knitting.css";
 
 const GAUGE_KEY = "stroykroy.knitting.gauge.v1";
@@ -16,6 +17,53 @@ const CHECKS_KEY = (constructionId: string) => `stroykroy.knitting.checks.${cons
 const OPS_KEY = (constructionId: string) => `stroykroy.knitting.ops.${constructionId || "default"}`;
 const PARTIAL_KEY = (constructionId: string) => `stroykroy.knitting.partial.${constructionId || "default"}`;
 const AYAB_KEY = (constructionId: string) => `stroykroy.knitting.ayab.${constructionId || "default"}`;
+const AYAB_LIBRARY_KEY = "stroykroy.knitting.ayab.library.v1";
+const AYAB_ASSIGN_KEY = (constructionId: string) =>
+  `stroykroy.knitting.ayab.assign.${constructionId || "default"}`;
+const AYAB_EDITOR_KEY = "stroykroy.ayab.editor";
+const KNIT_PROGRESS_KEY = (constructionId: string) =>
+  `stroykroy.knitting.progress.${constructionId || "default"}`;
+
+interface KnitProgress {
+  row: number;
+  total: number;
+  completed: boolean;
+  updatedAt: number;
+}
+
+type KnitProgressMap = Record<string, KnitProgress>;
+
+function loadKnitProgress(constructionId: string): KnitProgressMap {
+  try {
+    const raw = localStorage.getItem(KNIT_PROGRESS_KEY(constructionId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: KnitProgressMap = {};
+    for (const [piece, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const p = value as Partial<KnitProgress>;
+      if (Number(p.row) > 0) {
+        out[piece] = {
+          row: Math.round(Number(p.row)),
+          total: Math.max(1, Math.round(Number(p.total) || 1)),
+          completed: p.completed === true,
+          updatedAt: Number(p.updatedAt) || Date.now(),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveKnitProgress(constructionId: string, value: KnitProgressMap): void {
+  try {
+    localStorage.setItem(KNIT_PROGRESS_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
 
 interface AyabPattern {
   dataUrl: string;
@@ -25,6 +73,117 @@ interface AyabPattern {
 }
 
 type AyabMap = Record<string, AyabPattern>;
+
+interface LibraryPattern extends AyabPattern {
+  id: string;
+  createdAt: number;
+}
+
+type PatternLibrary = LibraryPattern[];
+
+interface Placement {
+  /** 0 — заполнить всю ширину/высоту, иначе число повторов. */
+  repeatX: number;
+  repeatY: number;
+  centerX: boolean;
+  offsetX: number;
+  offsetY: number;
+}
+
+interface Assignment {
+  patternId: string;
+  placement: Placement;
+}
+
+type Assignments = Record<string, Assignment>;
+
+interface AyabState {
+  library: PatternLibrary;
+  assignments: Assignments;
+}
+
+const DEFAULT_PLACEMENT: Placement = {
+  repeatX: 0,
+  repeatY: 0,
+  centerX: true,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+interface AyabSerialPort {
+  open(options: {
+    baudRate: number;
+    dataBits?: number;
+    stopBits?: number;
+    parity?: string;
+    flowControl?: string;
+  }): Promise<void>;
+  close(): Promise<void>;
+  readable: ReadableStream<Uint8Array> | null;
+  writable: WritableStream<Uint8Array> | null;
+}
+
+interface AyabSerialApi {
+  requestPort(): Promise<AyabSerialPort>;
+}
+
+function serialApi(): AyabSerialApi | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (navigator as Navigator & { serial?: AyabSerialApi }).serial;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function slipEncode(payload: number[]): Uint8Array {
+  const out: number[] = [0xc0];
+  for (const byte of payload) {
+    if (byte === 0xc0) out.push(0xdb, 0xdc);
+    else if (byte === 0xdb) out.push(0xdb, 0xdd);
+    else out.push(byte);
+  }
+  out.push(0xc0);
+  return new Uint8Array(out);
+}
+
+function crc8(bytes: number[]): number {
+  let crc = 0;
+  for (const byte of bytes) {
+    let n = byte;
+    for (let i = 0; i < 8; i++) {
+      const f = (crc ^ n) & 1;
+      crc >>= 1;
+      if (f) crc ^= 0x8c;
+      n >>= 1;
+    }
+  }
+  return crc & 0xff;
+}
+
+class SlipReader {
+  private buffer: number[] = [];
+  private escaped = false;
+
+  push(bytes: Uint8Array): number[][] {
+    const frames: number[][] = [];
+    for (const byte of bytes) {
+      if (byte === 0xc0) {
+        if (this.buffer.length > 0) frames.push(this.buffer);
+        this.buffer = [];
+        this.escaped = false;
+      } else if (this.escaped) {
+        this.buffer.push(byte === 0xdc ? 0xc0 : byte === 0xdd ? 0xdb : byte);
+        this.escaped = false;
+      } else if (byte === 0xdb) {
+        this.escaped = true;
+      } else {
+        this.buffer.push(byte);
+      }
+    }
+    return frames;
+  }
+}
 
 type Checks = Record<string, Record<string, boolean>>;
 type Op = "dec" | "bind" | "inc" | "part" | "center" | "none";
@@ -167,7 +326,95 @@ function savePartial(constructionId: string, value: boolean): void {
   }
 }
 
-function loadAyab(constructionId: string): AyabMap {
+function newPatternId(): string {
+  return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function clampNum(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
+function normalizePlacement(value: unknown): Placement {
+  const p = (value && typeof value === "object" ? value : {}) as Partial<Placement>;
+  return {
+    repeatX: clampNum(p.repeatX, 0, 0, 99),
+    repeatY: clampNum(p.repeatY, 0, 0, 99),
+    centerX: typeof p.centerX === "boolean" ? p.centerX : true,
+    offsetX: clampNum(p.offsetX, 0, -500, 500),
+    offsetY: clampNum(p.offsetY, 0, -500, 500),
+  };
+}
+
+function loadLibrary(): PatternLibrary {
+  try {
+    const raw = localStorage.getItem(AYAB_LIBRARY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: PatternLibrary = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const p = item as Partial<LibraryPattern>;
+      if (
+        typeof p.id === "string" &&
+        typeof p.dataUrl === "string" &&
+        Number(p.width) > 0 &&
+        Number(p.height) > 0
+      ) {
+        out.push({
+          id: p.id,
+          dataUrl: p.dataUrl,
+          width: Number(p.width),
+          height: Number(p.height),
+          name: typeof p.name === "string" ? p.name : "рисунок",
+          createdAt: Number(p.createdAt) || Date.now(),
+        });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function saveLibrary(value: PatternLibrary): boolean {
+  try {
+    localStorage.setItem(AYAB_LIBRARY_KEY, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadAssignments(constructionId: string): Assignments {
+  try {
+    const raw = localStorage.getItem(AYAB_ASSIGN_KEY(constructionId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Assignments = {};
+    for (const [piece, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const a = value as Partial<Assignment>;
+      if (typeof a.patternId !== "string" || !a.patternId) continue;
+      out[piece] = { patternId: a.patternId, placement: normalizePlacement(a.placement) };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveAssignments(constructionId: string, value: Assignments): boolean {
+  try {
+    localStorage.setItem(AYAB_ASSIGN_KEY(constructionId), JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadLegacyAyab(constructionId: string): AyabMap {
   try {
     const raw = localStorage.getItem(AYAB_KEY(constructionId));
     if (!raw) return {};
@@ -191,13 +438,51 @@ function loadAyab(constructionId: string): AyabMap {
   }
 }
 
-function saveAyab(constructionId: string, value: AyabMap): boolean {
-  try {
-    localStorage.setItem(AYAB_KEY(constructionId), JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
+function loadAyabState(constructionId: string): AyabState {
+  const library = loadLibrary();
+  const assignments = loadAssignments(constructionId);
+  const legacy = loadLegacyAyab(constructionId);
+  let changed = false;
+
+  for (const [piece, old] of Object.entries(legacy)) {
+    const current = assignments[piece];
+    if (current && library.some((p) => p.id === current.patternId)) continue;
+    const created: LibraryPattern = {
+      ...old,
+      id: newPatternId(),
+      name: old.name.replace(/\.png$/i, "") || piece,
+      createdAt: Date.now(),
+    };
+    library.push(created);
+    assignments[piece] = { patternId: created.id, placement: { ...DEFAULT_PLACEMENT } };
+    changed = true;
   }
+
+  for (const [piece, assignment] of Object.entries(assignments)) {
+    if (!library.some((p) => p.id === assignment.patternId)) {
+      delete assignments[piece];
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    const librarySaved = saveLibrary(library);
+    const assignmentsSaved = saveAssignments(constructionId, assignments);
+    if (librarySaved && assignmentsSaved) {
+      try {
+        localStorage.removeItem(AYAB_KEY(constructionId));
+      } catch {
+        /* хранилище недоступно */
+      }
+    }
+  } else {
+    try {
+      localStorage.removeItem(AYAB_KEY(constructionId));
+    } catch {
+      /* хранилище недоступно */
+    }
+  }
+  return { library, assignments };
 }
 
 function num(v: string): number {
@@ -219,6 +504,15 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error ?? new Error("read error"));
     reader.readAsDataURL(file);
+  });
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("read error"));
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -251,8 +545,7 @@ function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function pngChunk(type: string, data: Uint8Array): Uint8Array {
-  const typeBytes = new TextEncoder().encode(type);
+function pngChunk(type: string, data: Uint8Array): Uint8Array {  const typeBytes = new TextEncoder().encode(type);
   const out = new Uint8Array(12 + data.length);
   const view = new DataView(out.buffer);
   view.setUint32(0, data.length);
@@ -272,7 +565,7 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
     }
   ).CompressionStream;
   if (!Ctor) throw new Error("no CompressionStream");
-  const stream = new Blob([bytes]).stream().pipeThrough(new Ctor("deflate"));
+  const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new Ctor("deflate"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
@@ -306,10 +599,10 @@ async function encodeMonoPng(width: number, height: number, rgba: Uint8ClampedAr
 
   return new Blob(
     [
-      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
-      pngChunk("IHDR", ihdr),
-      pngChunk("IDAT", pixels),
-      pngChunk("IEND", new Uint8Array(0)),
+      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) as unknown as BlobPart,
+      pngChunk("IHDR", ihdr) as unknown as BlobPart,
+      pngChunk("IDAT", pixels) as unknown as BlobPart,
+      pngChunk("IEND", new Uint8Array(0)) as unknown as BlobPart,
     ],
     { type: "image/png" },
   );
@@ -319,6 +612,8 @@ export interface KnittingTabProps {
   pieces: PieceLike[];
   title: string;
   constructionId: string;
+  /** Текст построения — зарезервировано для будущих привязок к выкройке. */
+  script?: string;
 }
 
 export default function KnittingTab({ pieces, title, constructionId }: KnittingTabProps) {
@@ -330,11 +625,830 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const [checks, setChecks] = useState<Checks>(() => loadChecks(constructionId));
   const [ops, setOps] = useState<Ops>(() => loadOps(constructionId));
   const [partialShoulder, setPartialShoulder] = useState<boolean>(() => loadPartial(constructionId));
-  const [ayab, setAyab] = useState<AyabMap>(() => loadAyab(constructionId));
+  const [ayabState, setAyabState] = useState<AyabState>(() => loadAyabState(constructionId));
+  const { library, assignments } = ayabState;
   const [showAyab, setShowAyab] = useState(true);
   const [ayabError, setAyabError] = useState<string | null>(null);
+  const [ayabConn, setAyabConn] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+  const [ayabVersion, setAyabVersion] = useState<string | null>(null);
+  const [ayabConnError, setAyabConnError] = useState<string | null>(null);
+  const [ayabInit, setAyabInit] = useState<"idle" | "sending" | "ok" | "error">("idle");
+  const [ayabInitError, setAyabInitError] = useState<string | null>(null);
+  const [ayabTest, setAyabTest] = useState<
+    "idle" | "preparing" | "armed" | "waiting" | "sent" | "done" | "error"
+  >("idle");
+  const [ayabTestMessage, setAyabTestMessage] = useState<string | null>(null);
+  const [testConfirmed, setTestConfirmed] = useState(false);
+  const [fullSendConfirmed, setFullSendConfirmed] = useState(false);
+  const [fullStartRow, setFullStartRow] = useState(1);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [testNeedleCount, setTestNeedleCount] = useState(40);
+  const [testStartNeedle, setTestStartNeedle] = useState(-20);
+  const [testRowCount, setTestRowCount] = useState(5);
   const [printScope, setPrintScope] = useState<"one" | "all">("one");
   const ayabInput = useRef<HTMLInputElement>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const soundEnabledRef = useRef(true);
+  const ayabPortRef = useRef<AyabSerialPort | null>(null);
+  const ayabReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
+  const ayabWriterRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
+  const ayabInfoRef = useRef(false);
+  const ayabInitRef = useRef(false);
+  const ayabTestLinesRef = useRef<Uint8Array[]>([]);
+  const ayabTestStartRef = useRef(0);
+  const ayabTestStopRef = useRef(199);
+  const ayabJobModeRef = useRef<"test" | "full">("test");
+  const ayabJobStartRowRef = useRef(0);
+  const ayabJobTotalRowsRef = useRef(0);
+  const ayabJobPieceRef = useRef("");
+  const ayabTestActiveRef = useRef(false);
+  const ayabTestStartedRef = useRef(false);
+  const ayabTestArmedRef = useRef(false);
+  const ayabReadyRef = useRef(false);
+  const ayabBeepPendingRef = useRef(false);
+  const ayabTestTimerRef = useRef<number | null>(null);
+  const ayabStartFallbackRef = useRef<number | null>(null);
+  const ayabClosingRef = useRef(false);
+  const serialSupported = typeof navigator !== "undefined" && Boolean(serialApi());
+  const ayabConnLabel =
+    ayabConn === "connected"
+      ? "порт открыт"
+      : ayabConn === "connecting"
+        ? "подключаю"
+        : ayabConn === "error"
+          ? "ошибка"
+          : "не подключено";
+
+  function commitAyab(nextLibrary: PatternLibrary, nextAssignments: Assignments): boolean {
+    if (!saveLibrary(nextLibrary)) {
+      setAyabError("Библиотека рисунков не помещается в локальное хранилище.");
+      return false;
+    }
+    if (!saveAssignments(constructionId, nextAssignments)) {
+      setAyabError("Не удалось сохранить рисунок за деталью.");
+      return false;
+    }
+    setAyabState({ library: nextLibrary, assignments: nextAssignments });
+    return true;
+  }
+
+  function clearAyabTestTimer() {
+    if (ayabTestTimerRef.current !== null) {
+      window.clearTimeout(ayabTestTimerRef.current);
+      ayabTestTimerRef.current = null;
+    }
+    if (ayabStartFallbackRef.current !== null) {
+      window.clearTimeout(ayabStartFallbackRef.current);
+      ayabStartFallbackRef.current = null;
+    }
+  }
+
+  function ensureBeep(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      audioCtxRef.current = new Ctor();
+    }
+    if (audioCtxRef.current.state === "suspended") {
+      void audioCtxRef.current.resume();
+    }
+    return audioCtxRef.current;
+  }
+
+  function playDoneBeep() {
+    if (!soundEnabledRef.current) return;
+    const ctx = ensureBeep();
+    if (!ctx) return;
+    for (const offset of [0, 0.2]) {
+      const at = ctx.currentTime + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.5, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.14);
+    }
+  }
+
+  function saveRowProgress(row: number, completed: boolean) {
+    const piece = ayabJobPieceRef.current;
+    if (!piece) return;
+    const progress = loadKnitProgress(constructionId);
+    progress[piece] = {
+      row,
+      total: Math.max(row, ayabJobTotalRowsRef.current),
+      completed,
+      updatedAt: Date.now(),
+    };
+    saveKnitProgress(constructionId, progress);
+  }
+
+  function handleAyabFrame(frame: number[]) {
+    if (!frame.length) return;
+    if (frame[0] === 0x84) {
+      const ready = frame[1] === 0;
+      ayabReadyRef.current = ready;
+      if (
+        ready &&
+        ayabTestArmedRef.current &&
+        ayabTestActiveRef.current &&
+        !ayabTestStartedRef.current
+      ) {
+        ayabTestArmedRef.current = false;
+        void sendAyabStart();
+      }
+      return;
+    }
+    if (frame[0] === 0xc5) {
+      ayabInitRef.current = true;
+      const success = frame[1] ?? 1;
+      if (success === 0) {
+        setAyabInit("ok");
+        setAyabInitError(null);
+      } else {
+        setAyabInit("error");
+        setAyabInitError(`AYAB вернул ошибку инициализации: ${success}.`);
+      }
+      return;
+    }
+    if (frame[0] === 0xc1) {
+      if (!ayabTestActiveRef.current) return;
+      const success = frame[1] ?? 1;
+      if (success === 0) {
+        ayabTestStartedRef.current = true;
+        ayabReadyRef.current = true;
+        setAyabTestMessage(
+          "AYAB принял старт. Проведите каретку слева направо — иглы отберутся по рисунку.",
+        );
+      } else if (success === 0xef) {
+        ayabReadyRef.current = false;
+        armAyabTest(
+          "AYAB ещё не готов: проведите каретку через датчик с той стороны, где она стоит. Старт повторится сам, возвращаться к ноутбуку не нужно.",
+        );
+      } else {
+        ayabTestActiveRef.current = false;
+        ayabTestStartedRef.current = false;
+        ayabTestArmedRef.current = false;
+        setAyabTest("error");
+        setAyabTestMessage(
+          `AYAB не принял старт (код ${success}). Проведите каретку влево до щелчка и повторите.`,
+        );
+      }
+      return;
+    }
+    if (frame[0] === 0x82) {
+      if (ayabTestActiveRef.current && ayabTestStartedRef.current) {
+        void sendAyabTestLine(frame[1] ?? 0);
+      }
+      return;
+    }
+    if (frame[0] === 0xcc) {
+      clearAyabTestTimer();
+      if (ayabBeepPendingRef.current) {
+        ayabBeepPendingRef.current = false;
+        playDoneBeep();
+      }
+      if (ayabTestActiveRef.current) {
+        ayabTestActiveRef.current = false;
+        setAyabTest("done");
+        setAyabTestMessage("AYAB завершил тестовую операцию.");
+      }
+      return;
+    }
+    if (frame[0] !== 0xc3) return;
+    const api = frame[1] ?? 0;
+    const major = frame[2] ?? 0;
+    const minor = frame[3] ?? 0;
+    const patch = frame[4] ?? 0;
+    let suffix = "";
+    for (let i = 5; i < frame.length && i < 22; i++) {
+      if (frame[i] === 0) break;
+      suffix += String.fromCharCode(frame[i]);
+    }
+    const version = `${major}.${minor}.${patch}`;
+    ayabInfoRef.current = true;
+    setAyabVersion(
+      `API ${api} · прошивка ${version}${suffix && suffix !== version ? ` · ${suffix}` : ""}`,
+    );
+    setAyabConn("connected");
+    setAyabConnError(null);
+  }
+
+  async function readAyabLoop(reader: ReadableStreamDefaultReader<Uint8Array>) {
+    const decoder = new SlipReader();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) {
+          for (const frame of decoder.push(value)) handleAyabFrame(frame);
+        }
+      }
+      if (!ayabClosingRef.current) {
+        setAyabConn("error");
+        setAyabConnError("Связь с AYAB закрыта. Подключите порт заново.");
+      }
+    } catch (error) {
+      if (!ayabClosingRef.current) {
+        setAyabConn("error");
+        setAyabConnError(
+          error instanceof Error ? error.message : "Ошибка чтения с AYAB.",
+        );
+      }
+    }
+  }
+
+  async function initAyab() {
+    const writer = ayabWriterRef.current;
+    if (!writer) {
+      setAyabInit("error");
+      setAyabInitError("Сначала подключите AYAB.");
+      return;
+    }
+    setAyabInit("sending");
+    setAyabInitError(null);
+    ayabInitRef.current = false;
+    const data = [0x05, 0x00]; // reqInit: KH-910 / KH-950
+    data.push(crc8(data));
+    try {
+      await writer.write(slipEncode(data));
+    } catch (error) {
+      setAyabInit("error");
+      setAyabInitError(
+        error instanceof Error ? error.message : "Не удалось отправить инициализацию.",
+      );
+      return;
+    }
+    for (let i = 0; i < 15; i++) {
+      await delay(100);
+      if (ayabInitRef.current) return;
+    }
+    setAyabInit("error");
+    setAyabInitError("AYAB не подтвердил инициализацию KH910.");
+  }
+
+  function armAyabTest(message: string) {
+    ayabTestActiveRef.current = true;
+    ayabTestStartedRef.current = false;
+    ayabTestArmedRef.current = true;
+    setAyabTest("armed");
+    setAyabTestMessage(message);
+    if (ayabStartFallbackRef.current !== null) {
+      window.clearTimeout(ayabStartFallbackRef.current);
+    }
+    ayabStartFallbackRef.current = window.setTimeout(() => {
+      ayabStartFallbackRef.current = null;
+      if (
+        ayabTestArmedRef.current &&
+        ayabTestActiveRef.current &&
+        !ayabTestStartedRef.current
+      ) {
+        void sendAyabStart();
+      }
+    }, 2000);
+  }
+
+  async function sendAyabStart(): Promise<boolean> {
+    clearAyabTestTimer();
+    const writer = ayabWriterRef.current;
+    if (!writer) {
+      ayabTestActiveRef.current = false;
+      setAyabTest("error");
+      setAyabTestMessage("Нет открытого порта AYAB.");
+      return false;
+    }
+    const start = [
+      0x01,
+      Math.min(198, ayabTestStartRef.current),
+      Math.min(199, Math.max(ayabTestStartRef.current + 1, ayabTestStopRef.current)),
+      soundEnabledRef.current ? 2 : 0,
+    ];
+    start.push(crc8(start));
+    ayabTestArmedRef.current = false;
+    try {
+      await writer.write(slipEncode(start));
+      setAyabTest("waiting");
+      return true;
+    } catch (error) {
+      ayabTestActiveRef.current = false;
+      setAyabTest("error");
+      setAyabTestMessage(
+        error instanceof Error ? error.message : "Не удалось отправить старт.",
+      );
+      return false;
+    }
+  }
+
+  async function startAyabTest() {
+    if (!sel || !pattern) {
+      setAyabTest("error");
+      setAyabTestMessage("Сначала назначьте рисунок выбранной детали.");
+      return;
+    }
+    if (ayabConn !== "connected" || ayabInit !== "ok") {
+      setAyabTest("error");
+      setAyabTestMessage("Сначала подключите AYAB и инициализируйте KH910.");
+      return;
+    }
+    if (!testConfirmed) {
+      setAyabTest("error");
+      setAyabTestMessage("Подтвердите: каретка слева, пряжи нет.");
+      return;
+    }
+    const writer = ayabWriterRef.current;
+    if (!writer) {
+      setAyabTest("error");
+      setAyabTestMessage("Нет открытого порта AYAB.");
+      return;
+    }
+
+    setAyabTest("preparing");
+    setAyabTestMessage(null);
+    clearAyabTestTimer();
+    if (soundEnabledRef.current) ensureBeep();
+    try {
+      const image = await loadImage(pattern.dataUrl);
+      const patCanvas = document.createElement("canvas");
+      patCanvas.width = pattern.width;
+      patCanvas.height = pattern.height;
+      const patCtx = patCanvas.getContext("2d");
+      if (!patCtx) throw new Error("Браузер не дал canvas для рисунка.");
+      patCtx.imageSmoothingEnabled = false;
+      patCtx.drawImage(image, 0, 0, pattern.width, pattern.height);
+      const pixels = patCtx.getImageData(0, 0, pattern.width, pattern.height).data;
+
+      const isBlack = (x: number, y: number): boolean => {
+        const i = (y * pattern.width + x) * 4;
+        const alpha = pixels[i + 3];
+        const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+        return alpha >= 128 && lum < 128;
+      };
+
+      let testRow = 0;
+      let rowBlack = -1;
+      for (let y = 0; y < pattern.height; y++) {
+        let count = 0;
+        for (let x = 0; x < pattern.width; x++) if (isBlack(x, y)) count++;
+        if (count > rowBlack) {
+          rowBlack = count;
+          testRow = y;
+        }
+      }
+      if (rowBlack <= 0) {
+        throw new Error("В рисунке нет чёрных клеток — отбирать нечего.");
+      }
+
+      const testWidth = Math.min(200, Math.max(2, testNeedleCount));
+      const testRows = Math.min(50, Math.max(1, testRowCount));
+      // Машинная нумерация: 0 — центр, минус — левее, плюс — правее.
+      const machineStart = Math.min(
+        Math.max(testStartNeedle, -100),
+        99 - (testWidth - 1),
+      );
+      const startNeedle = 100 + machineStart; // AYAB: 0..199 слева направо
+      const stopNeedle = startNeedle + testWidth - 1;
+      ayabTestStartRef.current = startNeedle;
+      ayabTestStopRef.current = stopNeedle;
+      const blockWidth =
+        placement.repeatX > 0 ? pattern.width * placement.repeatX : testWidth;
+      const blockX =
+        placement.repeatX > 0
+          ? (placement.centerX ? Math.round((testWidth - blockWidth) / 2) : 0) +
+            placement.offsetX
+          : 0;
+
+      const lines: Uint8Array[] = [];
+      let selected = 0;
+      for (let i = 0; i < testRows; i++) {
+        const row = (testRow + i) % pattern.height;
+        const needles = new Uint8Array(200);
+        for (let needle = 0; needle < testWidth; needle++) {
+          if (needle < blockX || needle >= blockX + blockWidth) continue;
+          const local =
+            ((needle - blockX) % pattern.width + pattern.width) % pattern.width;
+          if (isBlack(local, row)) {
+            needles[startNeedle + needle] = 1;
+            selected++;
+          }
+        }
+        lines.push(needles);
+      }
+      if (selected === 0) {
+        throw new Error(
+          "В этих рядах рисунка нет игл в пределах детали — проверьте повторы и смещение.",
+        );
+      }
+
+      ayabTestLinesRef.current = lines;
+      ayabJobModeRef.current = "test";
+      ayabJobStartRowRef.current = 0;
+      ayabJobTotalRowsRef.current = lines.length;
+      ayabJobPieceRef.current = sel.name;
+      ayabTestActiveRef.current = true;
+      ayabTestStartedRef.current = false;
+      ayabTestArmedRef.current = false;
+      ayabBeepPendingRef.current = false;
+
+      const rowMessage =
+        `Иглы машины ${machineStart}…${machineStart + testWidth - 1} ` +
+        `(AYAB ${startNeedle}…${startNeedle + testWidth - 1}), ряд рисунка ${testRow + 1}, ` +
+        `рядов: ${testRows}, отборов: ${selected}.`;
+      if (ayabReadyRef.current) {
+        if (!(await sendAyabStart())) return;
+        setAyabTestMessage(`${rowMessage} Старт отправлен, жду подтверждения AYAB…`);
+      } else {
+        armAyabTest(
+          `${rowMessage} Проведите каретку вправо через левый датчик — старт уйдёт сам, как только AYAB будет готов.`,
+        );
+      }
+    } catch (error) {
+      ayabTestActiveRef.current = false;
+      setAyabTest("error");
+      setAyabTestMessage(
+        error instanceof Error ? error.message : "Не удалось подготовить тест.",
+      );
+    }
+  }
+
+  async function startAyabFull() {
+    if (!sel || !pattern) {
+      setAyabTest("error");
+      setAyabTestMessage("Сначала назначьте рисунок выбранной детали.");
+      return;
+    }
+    if (ayabConn !== "connected" || ayabInit !== "ok") {
+      setAyabTest("error");
+      setAyabTestMessage("Сначала подключите AYAB и инициализируйте KH910.");
+      return;
+    }
+    if (!fullSendConfirmed) {
+      setAyabTest("error");
+      setAyabTestMessage("Подтвердите: пряжа заправлена, каретка слева.");
+      return;
+    }
+    if (ayabTestActiveRef.current) {
+      setAyabTest("error");
+      setAyabTestMessage("Сначала остановите текущий тест.");
+      return;
+    }
+
+    setAyabTest("preparing");
+    setAyabTestMessage(null);
+    setFullSendConfirmed(false);
+    clearAyabTestTimer();
+    if (soundEnabledRef.current) ensureBeep();
+    try {
+      const width = Math.min(200, Math.max(1, Math.round(sel.maxStitches)));
+      if (width < 2) throw new Error("Слишком узкая деталь.");
+      const totalRows = Math.max(1, sel.rows);
+      const startRowIndex = Math.min(Math.max(0, fullStartRow - 1), totalRows - 1);
+      const startNeedle = Math.max(0, Math.min(200 - width, 100 - Math.floor(width / 2)));
+      const stopNeedle = startNeedle + width - 1;
+
+      const image = await loadImage(pattern.dataUrl);
+      const patCanvas = document.createElement("canvas");
+      patCanvas.width = pattern.width;
+      patCanvas.height = pattern.height;
+      const patCtx = patCanvas.getContext("2d");
+      if (!patCtx) throw new Error("Браузер не дал canvas для рисунка.");
+      patCtx.imageSmoothingEnabled = false;
+      patCtx.drawImage(image, 0, 0, pattern.width, pattern.height);
+      const pixels = patCtx.getImageData(0, 0, pattern.width, pattern.height).data;
+      const isBlack = (x: number, y: number): boolean => {
+        const i = (y * pattern.width + x) * 4;
+        const alpha = pixels[i + 3];
+        const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+        return alpha >= 128 && lum < 128;
+      };
+
+      const blockWidth =
+        placement.repeatX > 0 ? pattern.width * placement.repeatX : width;
+      const blockX =
+        placement.repeatX > 0
+          ? (placement.centerX ? Math.round((width - blockWidth) / 2) : 0) +
+            placement.offsetX
+          : 0;
+      const blockHeight =
+        placement.repeatY > 0 ? pattern.height * placement.repeatY : totalRows;
+      const blockY =
+        placement.repeatY > 0 ? totalRows - blockHeight - placement.offsetY : 0;
+
+      const lines: Uint8Array[] = [];
+      let selected = 0;
+      for (let row = startRowIndex; row < totalRows; row++) {
+        const needles = new Uint8Array(200);
+        if (placement.repeatY > 0 && (row < blockY || row >= blockY + blockHeight)) {
+          lines.push(needles);
+          continue;
+        }
+        const patternY =
+          placement.repeatY > 0
+            ? (row - blockY) % pattern.height
+            : row % pattern.height;
+        for (let needle = 0; needle < width; needle++) {
+          if (needle < blockX || needle >= blockX + blockWidth) continue;
+          const local =
+            ((needle - blockX) % pattern.width + pattern.width) % pattern.width;
+          if (isBlack(local, patternY)) {
+            needles[startNeedle + needle] = 1;
+            selected++;
+          }
+        }
+        lines.push(needles);
+      }
+      if (selected === 0) {
+        throw new Error("В рисунке нет игл для этой детали — проверьте повторы и смещение.");
+      }
+
+      const progress = loadKnitProgress(constructionId);
+      progress[sel.name] = {
+        row: startRowIndex + 1,
+        total: totalRows,
+        completed: false,
+        updatedAt: Date.now(),
+      };
+      saveKnitProgress(constructionId, progress);
+
+      ayabTestLinesRef.current = lines;
+      ayabJobModeRef.current = "full";
+      ayabJobStartRowRef.current = startRowIndex;
+      ayabJobTotalRowsRef.current = totalRows;
+      ayabJobPieceRef.current = sel.name;
+      ayabTestStartRef.current = startNeedle;
+      ayabTestStopRef.current = stopNeedle;
+      ayabTestActiveRef.current = true;
+      ayabTestStartedRef.current = false;
+      ayabTestArmedRef.current = false;
+      ayabBeepPendingRef.current = false;
+
+      const machineStart = startNeedle - 100;
+      const message =
+        `Деталь: ряды ${startRowIndex + 1}…${totalRows} (${lines.length} из ${totalRows}), ` +
+        `${width} игл (машина ${machineStart}…${machineStart + width - 1}), отборов: ${selected}.`;
+      if (ayabReadyRef.current) {
+        if (!(await sendAyabStart())) return;
+        setAyabTestMessage(`${message} Старт отправлен.`);
+      } else {
+        armAyabTest(
+          `${message} Проведите каретку через датчик с той стороны, где она стоит — вязание начнётся автоматически.`,
+        );
+      }
+    } catch (error) {
+      ayabTestActiveRef.current = false;
+      setAyabTest("error");
+      setAyabTestMessage(
+        error instanceof Error ? error.message : "Не удалось подготовить деталь.",
+      );
+    }
+  }
+
+  async function sendAyabTestLine(line: number) {
+    const writer = ayabWriterRef.current;
+    const lines = ayabTestLinesRef.current;
+    if (!writer || line < 0 || line >= lines.length) return;
+    const needles = lines[line];
+    const last = line === lines.length - 1;
+    const isFull = ayabJobModeRef.current === "full";
+    const absoluteRow = ayabJobStartRowRef.current + line + 1;
+    const total = ayabJobTotalRowsRef.current || lines.length;
+
+    const data = [0x42, line & 0xff, 0, last ? 1 : 0]; // line, color, flags
+    const lineBytes = new Array<number>(25).fill(0);
+    for (let needle = 0; needle < 200; needle++) {
+      if (needles[needle]) lineBytes[needle >> 3] |= 1 << (needle & 7);
+    }
+    data.push(...lineBytes);
+    data.push(crc8(data));
+
+    try {
+      await writer.write(slipEncode(data));
+      if (!last) {
+        if (isFull) {
+          saveRowProgress(absoluteRow, false);
+          setAyabTestMessage(
+            `Ряд ${absoluteRow} из ${total} передан. Ведите каретку дальше — следующий ряд подхватится сам.`,
+          );
+        } else {
+          setAyabTestMessage(
+            `Ряд ${line + 1} из ${lines.length} передан. Ведите каретку дальше — следующий ряд подхватится сам.`,
+          );
+        }
+        return;
+      }
+
+      ayabBeepPendingRef.current = true;
+      setAyabTest("sent");
+      if (isFull) {
+        saveRowProgress(absoluteRow, true);
+        setAyabTestMessage(
+          `Последний ряд ${absoluteRow} из ${total} передан. Доведите каретку — в конце будет два сигнала.`,
+        );
+      } else {
+        setAyabTestMessage(
+          `Последний ряд (${line + 1} из ${lines.length}) передан. Доведите каретку — в конце будет два сигнала.`,
+        );
+      }
+      clearAyabTestTimer();
+      ayabTestTimerRef.current = window.setTimeout(() => {
+        ayabTestTimerRef.current = null;
+        if (ayabBeepPendingRef.current) {
+          ayabBeepPendingRef.current = false;
+          playDoneBeep();
+        }
+        if (ayabTestActiveRef.current) {
+          ayabTestActiveRef.current = false;
+          setAyabTest("done");
+          setAyabTestMessage(isFull ? "Вязание детали завершено." : "Тест завершён.");
+        }
+      }, 4000);
+    } catch (error) {
+      ayabTestActiveRef.current = false;
+      setAyabTest("error");
+      setAyabTestMessage(
+        error instanceof Error ? error.message : "Ошибка отправки строки.",
+      );
+    }
+  }
+
+  async function stopAyabTest() {
+    ayabTestActiveRef.current = false;
+    ayabTestStartedRef.current = false;
+    ayabTestArmedRef.current = false;
+    ayabReadyRef.current = false;
+    ayabBeepPendingRef.current = false;
+    clearAyabTestTimer();
+    const writer = ayabWriterRef.current;
+    if (writer) {
+      try {
+        await writer.write(slipEncode([0x0c]));
+      } catch {
+        /* порт уже закрыт */
+      }
+    }
+    setAyabTest("idle");
+    setAyabTestMessage("Тест остановлен.");
+  }
+
+  async function requestAyabInfo() {
+    const writer = ayabWriterRef.current;
+    if (!writer) {
+      setAyabConnError("Сначала подключите AYAB.");
+      return;
+    }
+    ayabInfoRef.current = false;
+    setAyabConnError(null);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!ayabWriterRef.current || ayabClosingRef.current) return;
+      await writer.write(slipEncode([0x03]));
+      await delay(450);
+      if (ayabInfoRef.current) return;
+    }
+    setAyabConnError(
+      "Порт открыт, но AYAB не ответил на запрос версии. Проверьте прошивку (нужна 1.0.0 / API v6) и кабель.",
+    );
+  }
+
+  async function connectAyab() {
+    const serial = serialApi();
+    if (!serial) {
+      setAyabConn("error");
+      setAyabConnError("Web Serial не поддерживается. Откройте студию в Chrome или Edge.");
+      return;
+    }
+    setAyabConn("connecting");
+    setAyabConnError(null);
+    setAyabVersion(null);
+    setAyabInit("idle");
+    setAyabInitError(null);
+    setAyabTest("idle");
+    setAyabTestMessage(null);
+    setTestConfirmed(false);
+    setFullSendConfirmed(false);
+    ayabTestActiveRef.current = false;
+    ayabTestLinesRef.current = [];
+    ayabTestStartedRef.current = false;
+    ayabTestArmedRef.current = false;
+    ayabReadyRef.current = false;
+    ayabBeepPendingRef.current = false;
+    try {
+      const port = await serial.requestPort();
+      await port.open({
+        baudRate: 115200,
+        dataBits: 8,
+        stopBits: 1,
+        parity: "none",
+        flowControl: "none",
+      });
+      if (!port.readable || !port.writable) {
+        throw new Error("Порт не поддерживает чтение или запись.");
+      }
+      ayabPortRef.current = port;
+      ayabClosingRef.current = false;
+      const reader = port.readable.getReader();
+      const writer = port.writable.getWriter();
+      ayabReaderRef.current = reader;
+      ayabWriterRef.current = writer;
+      setAyabConn("connected");
+      void readAyabLoop(reader);
+      await delay(200);
+      await requestAyabInfo();
+    } catch (error) {
+      await disconnectAyab(true);
+      const message =
+        error instanceof DOMException && error.name === "NotFoundError"
+          ? "Порт не выбран."
+          : error instanceof Error
+            ? error.message
+            : "Не удалось открыть порт AYAB.";
+      setAyabConn("error");
+      setAyabConnError(message);
+    }
+  }
+
+  async function disconnectAyab(silent = false) {
+    ayabClosingRef.current = true;
+    clearAyabTestTimer();
+    const reader = ayabReaderRef.current;
+    const writer = ayabWriterRef.current;
+    const port = ayabPortRef.current;
+    ayabReaderRef.current = null;
+    ayabWriterRef.current = null;
+    ayabPortRef.current = null;
+    ayabInfoRef.current = false;
+    ayabInitRef.current = false;
+    ayabTestActiveRef.current = false;
+    ayabTestLinesRef.current = [];
+    ayabTestStartedRef.current = false;
+    ayabTestArmedRef.current = false;
+    ayabReadyRef.current = false;
+    ayabBeepPendingRef.current = false;
+    try {
+      await reader?.cancel();
+    } catch {
+      /* уже закрыт */
+    }
+    try {
+      reader?.releaseLock();
+    } catch {
+      /* уже освобождён */
+    }
+    try {
+      writer?.releaseLock();
+    } catch {
+      /* уже освобождён */
+    }
+    try {
+      await port?.close();
+    } catch {
+      /* уже закрыт */
+    }
+    if (!silent) {
+      setAyabConn("idle");
+      setAyabVersion(null);
+      setAyabConnError(null);
+      setAyabInit("idle");
+      setAyabInitError(null);
+      setAyabTest("idle");
+      setAyabTestMessage(null);
+      setTestConfirmed(false);
+      setFullSendConfirmed(false);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      ayabClosingRef.current = true;
+      ayabTestActiveRef.current = false;
+      ayabTestStartedRef.current = false;
+      ayabTestArmedRef.current = false;
+      ayabReadyRef.current = false;
+      ayabBeepPendingRef.current = false;
+      clearAyabTestTimer();
+      const reader = ayabReaderRef.current;
+      const writer = ayabWriterRef.current;
+      const port = ayabPortRef.current;
+      void reader?.cancel();
+      try {
+        reader?.releaseLock();
+      } catch {
+        /* уже освобождён */
+      }
+      try {
+        writer?.releaseLock();
+      } catch {
+        /* уже освобождён */
+      }
+      void port?.close();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -350,7 +1464,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     setChecks(loadChecks(constructionId));
     setOps(loadOps(constructionId));
     setPartialShoulder(loadPartial(constructionId));
-    setAyab(loadAyab(constructionId));
+    setAyabState(loadAyabState(constructionId));
     setAyabError(null);
   }, [constructionId]);
 
@@ -386,7 +1500,84 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const shoulderStart = sel
     ? (sel.changes.find((c) => c.center)?.row ?? Math.floor(sel.rows * 0.85))
     : 0;
-  const pattern = sel ? ayab[sel.name] : undefined;
+  const assignment = sel ? assignments[sel.name] : undefined;
+  const pattern = assignment ? library.find((p) => p.id === assignment.patternId) : undefined;
+  const placement = assignment?.placement ?? DEFAULT_PLACEMENT;
+
+  useEffect(() => {
+    if (!sel) {
+      setFullStartRow(1);
+      return;
+    }
+    const saved = loadKnitProgress(constructionId)[sel.name];
+    const total = Math.max(1, sel.rows);
+    if (saved && !saved.completed) {
+      setFullStartRow(Math.min(Math.max(1, saved.row), total));
+    } else {
+      setFullStartRow(1);
+    }
+  }, [sel?.name, sel?.rows, constructionId]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: string;
+        dataUrl?: string;
+        width?: number;
+        height?: number;
+        name?: string;
+        patternName?: string;
+        patternId?: string;
+        piece?: string;
+      };
+      if (!data || data.type !== "ayab-pattern" || typeof data.dataUrl !== "string") return;
+      const width = Number(data.width);
+      const height = Number(data.height);
+      if (!(width > 0) || !(height > 0) || width > 200) return;
+      const target =
+        data.piece && analyses.some((a) => a.name === data.piece) ? data.piece : sel?.name;
+      if (!target) return;
+
+      const name = (data.patternName || data.name || "рисунок").replace(/\.png$/i, "").trim() || "рисунок";
+      const requestedId = typeof data.patternId === "string" ? data.patternId : "";
+      let nextLibrary = library;
+      let patternId = requestedId;
+
+      if (requestedId && library.some((p) => p.id === requestedId)) {
+        nextLibrary = library.map((p) =>
+          p.id === requestedId ? { ...p, dataUrl: data.dataUrl!, width, height, name } : p,
+        );
+      } else {
+        const created: LibraryPattern = {
+          id: newPatternId(),
+          dataUrl: data.dataUrl,
+          width,
+          height,
+          name,
+          createdAt: Date.now(),
+        };
+        patternId = created.id;
+        nextLibrary = [...library, created];
+      }
+
+      const existing = assignments[target];
+      const nextAssignments: Assignments = {
+        ...assignments,
+        [target]: {
+          patternId,
+          placement: existing?.placement ?? { ...DEFAULT_PLACEMENT },
+        },
+      };
+
+      if (commitAyab(nextLibrary, nextAssignments)) {
+        setShowAyab(true);
+        setAyabError(null);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [sel, library, assignments, constructionId, analyses]);
 
   const rowList: TechRow[] = (() => {
     if (!sel) return [];
@@ -458,15 +1649,57 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
 
   async function importAyab(file: File) {
     setAyabError(null);
-    if (!/\.png$/i.test(file.name) && file.type !== "image/png") {
-      setAyabError("Нужен PNG — AYAB читает рисунок в PNG.");
+    if (!sel) return;
+    const dakFile = /\.(pat|stp)$/i.test(file.name);
+    if (!dakFile && !/\.png$/i.test(file.name) && file.type !== "image/png") {
+      setAyabError("Нужен PNG из AYAB Studio или схема машины .pat / .stp.");
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setAyabError("Файл больше 2 МБ — для рисунка AYAB это слишком много.");
+      setAyabError("Файл больше 2 МБ — для рисунка это слишком много.");
       return;
     }
-    if (!sel) return;
+
+    if (dakFile) {
+      try {
+        const parsed = parseDak(new Uint8Array(await file.arrayBuffer()));
+        const bits = toBitPattern(parsed);
+        if (bits.width > 200) {
+          setAyabError("Ширина " + bits.width + " петель — AYAB принимает не больше 200 игл.");
+          return;
+        }
+        // AYAB: петля — чёрный пиксель, фон — белый
+        const rgba = new Uint8ClampedArray(bits.width * bits.height * 4);
+        for (let i = 0; i < bits.width * bits.height; i++) {
+          const dark = bits.bits[i] === 1;
+          rgba[i * 4] = dark ? 0 : 255;
+          rgba[i * 4 + 1] = dark ? 0 : 255;
+          rgba[i * 4 + 2] = dark ? 0 : 255;
+          rgba[i * 4 + 3] = 255;
+        }
+        const dataUrl = await blobToDataUrl(await encodeMonoPng(bits.width, bits.height, rgba));
+        const createdDak: LibraryPattern = {
+          id: newPatternId(),
+          dataUrl,
+          width: bits.width,
+          height: bits.height,
+          name: file.name.replace(/\.(pat|stp)$/i, "") || "схема",
+          createdAt: Date.now(),
+        };
+        const lib = [...library, createdDak];
+        const asg: Assignments = {
+          ...assignments,
+          [sel.name]: { patternId: createdDak.id, placement: assignment?.placement ?? { ...DEFAULT_PLACEMENT } },
+        };
+        if (commitAyab(lib, asg)) {
+          setShowAyab(true);
+          setAyabError(null);
+        }
+      } catch (e) {
+        setAyabError(e instanceof Error ? e.message : "Не удалось прочитать схему .pat / .stp.");
+      }
+      return;
+    }
 
     try {
       const dataUrl = await readFileAsDataUrl(file);
@@ -481,16 +1714,26 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
         setAyabError(`Ширина ${width} px — AYAB принимает не больше 200 игл.`);
         return;
       }
-      const next: AyabMap = {
-        ...ayab,
-        [sel.name]: { dataUrl, width, height, name: file.name },
+      const created: LibraryPattern = {
+        id: newPatternId(),
+        dataUrl,
+        width,
+        height,
+        name: file.name.replace(/\.png$/i, "") || "рисунок",
+        createdAt: Date.now(),
       };
-      if (!saveAyab(constructionId, next)) {
-        setAyabError("Рисунок не помещается в локальное хранилище — уменьшите PNG.");
-        return;
+      const nextLibrary = [...library, created];
+      const nextAssignments: Assignments = {
+        ...assignments,
+        [sel.name]: {
+          patternId: created.id,
+          placement: assignment?.placement ?? { ...DEFAULT_PLACEMENT },
+        },
+      };
+      if (commitAyab(nextLibrary, nextAssignments)) {
+        setShowAyab(true);
+        setAyabError(null);
       }
-      setAyab(next);
-      setShowAyab(true);
     } catch {
       setAyabError("Не удалось прочитать PNG.");
     }
@@ -498,11 +1741,12 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
 
   function removeAyab() {
     if (!sel) return;
-    const next = { ...ayab };
+    const next = { ...assignments };
     delete next[sel.name];
-    saveAyab(constructionId, next);
-    setAyab(next);
-    setAyabError(null);
+    if (saveAssignments(constructionId, next)) {
+      setAyabState({ library, assignments: next });
+      setAyabError(null);
+    }
   }
 
   async function downloadAyab() {
@@ -512,11 +1756,25 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
       setAyabError(`Деталь ${sel.maxStitches} петель — шире 200 игл, AYAB не примет PNG.`);
       return;
     }
+    if (!(pattern.width > 0) || !(pattern.height > 0)) return;
+
+    const width = sel.maxStitches;
+    const height = sel.rows;
+    const blockW = placement.repeatX > 0 ? pattern.width * placement.repeatX : width;
+    const blockH = placement.repeatY > 0 ? pattern.height * placement.repeatY : height;
+    const blockX =
+      placement.repeatX > 0
+        ? (placement.centerX ? Math.round((width - blockW) / 2) : 0) + placement.offsetX
+        : 0;
+    const blockY =
+      placement.repeatY > 0 ? height - blockH - placement.offsetY : 0;
+    if (blockW <= 0 || blockH <= 0) {
+      setAyabError("Повторы рисунка дают нулевой размер.");
+      return;
+    }
 
     try {
       const image = await loadImage(pattern.dataUrl);
-      const width = sel.maxStitches;
-      const height = sel.rows;
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
@@ -529,9 +1787,8 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
       ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, width, height);
-      const offsetX = Math.floor((width - pattern.width) / 2);
-      for (let y = 0; y < height; y += pattern.height) {
-        for (let x = offsetX; x < width; x += pattern.width) {
+      for (let y = blockY; y < blockY + blockH; y += pattern.height) {
+        for (let x = blockX; x < blockX + blockW; x += pattern.width) {
           ctx.drawImage(image, x, y, pattern.width, pattern.height);
         }
       }
@@ -551,7 +1808,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `AYAB_${filePart(title || "detal")}_${filePart(sel.name)}_${width}x${height}.png`;
+      a.download = `AYAB_${filePart(pattern.name)}_${width}x${height}.png`;
       document.body.append(a);
       a.click();
       a.remove();
@@ -579,6 +1836,84 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
       saveChecks(constructionId, next);
       return next;
     });
+  }
+
+  function openAyabEditor() {
+    if (!sel) return;
+    if (pattern) {
+      try {
+        localStorage.setItem(AYAB_EDITOR_KEY, JSON.stringify(pattern));
+      } catch {
+        /* хранилище недоступно */
+      }
+    } else {
+      try {
+        localStorage.removeItem(AYAB_EDITOR_KEY);
+      } catch {
+        /* хранилище недоступно */
+      }
+    }
+    const width = pattern ? pattern.width : Math.max(1, Math.min(200, sel.maxStitches));
+    const height = pattern ? pattern.height : Math.max(20, Math.min(200, sel.rows));
+    const editorName = pattern ? pattern.name : "Новый рисунок";
+    const url =
+      `/ayab-editor.html?w=${width}&h=${height}&edit=${pattern ? "1" : "0"}` +
+      (pattern ? `&patternId=${encodeURIComponent(pattern.id)}` : "") +
+      `&piece=${encodeURIComponent(sel.name)}&name=${encodeURIComponent(editorName)}`;
+    window.open(url, "_blank");
+  }
+
+  function assignPattern(patternId: string) {
+    if (!sel) return;
+    if (!patternId) {
+      const next = { ...assignments };
+      delete next[sel.name];
+      if (saveAssignments(constructionId, next)) {
+        setAyabState({ library, assignments: next });
+        setAyabError(null);
+      }
+      return;
+    }
+    const next: Assignments = {
+      ...assignments,
+      [sel.name]: {
+        patternId,
+        placement: assignment?.placement ?? { ...DEFAULT_PLACEMENT },
+      },
+    };
+    if (saveAssignments(constructionId, next)) {
+      setAyabState({ library, assignments: next });
+      setAyabError(null);
+    }
+  }
+
+  function updatePlacement(patch: Partial<Placement>) {
+    if (!sel || !assignment) return;
+    const next: Assignments = {
+      ...assignments,
+      [sel.name]: {
+        ...assignment,
+        placement: { ...assignment.placement, ...patch },
+      },
+    };
+    if (saveAssignments(constructionId, next)) {
+      setAyabState({ library, assignments: next });
+    }
+  }
+
+  function openNewAyabEditor() {
+    if (!sel) return;
+    try {
+      localStorage.removeItem(AYAB_EDITOR_KEY);
+    } catch {
+      /* хранилище недоступно */
+    }
+    const width = Math.max(1, Math.min(200, sel.maxStitches));
+    const height = Math.max(20, Math.min(200, sel.rows));
+    const url =
+      `/ayab-editor.html?w=${width}&h=${height}&edit=0` +
+      `&piece=${encodeURIComponent(sel.name)}&name=${encodeURIComponent("Новый рисунок")}`;
+    window.open(url, "_blank");
   }
 
   function printSelected() {
@@ -767,7 +2102,13 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                       {cm(sel.widthCm)} × {cm(sel.heightCm)}
                     </span>
                   </div>
-                  <PieceChart analysis={sel} gauge={gauge} ayab={pattern} showAyab={showAyab} />
+                  <PieceChart
+                    analysis={sel}
+                    gauge={gauge}
+                    ayab={pattern}
+                    placement={placement}
+                    showAyab={showAyab}
+                  />
                   <div className="kn-legend">
                     <span>1 клетка = 10 петель × 10 рядов</span>
                     {sel.fold && <span>пунктир — вторая половина по сгибу</span>}
@@ -780,6 +2121,27 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                     <span>{pattern ? `${pattern.width} × ${pattern.height} px` : "PNG, до 200 игл"}</span>
                   </div>
                   {ayabError && <div className="kn-warn kn-ayab-error">{ayabError}</div>}
+                  {library.length > 0 && (
+                    <div className="kn-ayab-pick">
+                      <label>
+                        <span>Рисунок из библиотеки</span>
+                        <select
+                          value={pattern?.id ?? ""}
+                          onChange={(e) => assignPattern(e.target.value)}
+                        >
+                          <option value="">— без рисунка —</option>
+                          {library.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} · {p.width}×{p.height}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button type="button" className="kn-btn" onClick={openNewAyabEditor}>
+                        Новый
+                      </button>
+                    </div>
+                  )}
                   {pattern ? (
                     <div className="kn-ayab">
                       <img
@@ -802,11 +2164,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                           >
                             {showAyab ? "Скрыть на схеме" : "Показать на схеме"}
                           </button>
+                          <button type="button" className="kn-btn" onClick={openAyabEditor}>
+                            Редактировать
+                          </button>
                           <button type="button" className="kn-btn" onClick={() => void downloadAyab()}>
                             Скачать PNG
                           </button>
                           <button type="button" className="kn-btn" onClick={removeAyab}>
-                            Убрать
+                            Убрать с детали
                           </button>
                         </div>
                       </div>
@@ -814,21 +2179,94 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   ) : (
                     <div className="kn-ayab-empty">
                       <p>
-                        Загрузите PNG из AYAB Studio: ширина до 200 px, 1 px = 1 петля, 1 ряд = 1 ряд.
+                        Загрузите PNG из AYAB Studio или схему из базы машины (.pat Silver Reed, .stp DesignaKnit): ширина до 200 петель, 1 пиксель = 1 петля, 1 ряд = 1 ряд.
                       </p>
                       <button
                         type="button"
                         className="kn-btn kn-btn-primary"
                         onClick={() => ayabInput.current?.click()}
                       >
-                        Загрузить PNG
+                        Загрузить схему
                       </button>
+                      <button type="button" className="kn-btn" onClick={openNewAyabEditor}>
+                        Нарисовать
+                      </button>
+                    </div>
+                  )}
+                  {pattern && (
+                    <div className="kn-place">
+                      <div className="kn-place-grid">
+                        <label>
+                          Повторов по ширине
+                          <input
+                            type="number"
+                            min="0"
+                            max="99"
+                            step="1"
+                            value={placement.repeatX}
+                            onChange={(e) =>
+                              updatePlacement({ repeatX: clampNum(e.target.value, 0, 0, 99) })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Повторов по высоте
+                          <input
+                            type="number"
+                            min="0"
+                            max="99"
+                            step="1"
+                            value={placement.repeatY}
+                            onChange={(e) =>
+                              updatePlacement({ repeatY: clampNum(e.target.value, 0, 0, 99) })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Смещение по ширине, п.
+                          <input
+                            type="number"
+                            min="-500"
+                            max="500"
+                            step="1"
+                            value={placement.offsetX}
+                            onChange={(e) =>
+                              updatePlacement({ offsetX: clampNum(e.target.value, 0, -500, 500) })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Смещение по высоте, р.
+                          <input
+                            type="number"
+                            min="-500"
+                            max="500"
+                            step="1"
+                            value={placement.offsetY}
+                            onChange={(e) =>
+                              updatePlacement({ offsetY: clampNum(e.target.value, 0, -500, 500) })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <label className="kn-place-check">
+                        <input
+                          type="checkbox"
+                          checked={placement.centerX}
+                          onChange={(e) => updatePlacement({ centerX: e.target.checked })}
+                        />
+                        <span>Центрировать по ширине</span>
+                      </label>
+                      <p className="kn-note">
+                        0 повторов — заполнить всю ширину или высоту. Смещение по ширине — от центра
+                        (если включена центровка) или от левого края; по высоте — от низа.
+                      </p>
                     </div>
                   )}
                   <input
                     ref={ayabInput}
                     type="file"
-                    accept="image/png,.png"
+                    accept=".png,.pat,.stp,image/png"
                     hidden
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -837,10 +2275,287 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                     }}
                   />
                   <p className="kn-note">
-                    Рисунок повторяется по ширине детали и центрируется. «Скачать PNG» собирает 1-битный
-                    ч/б файл {fmt(sel.maxStitches)} × {fmt(sel.rows)} px под эту деталь. Ориентацию
-                    верх/низ проверьте в AYAB Studio.
+                    Повторы и смещение — выше. «Скачать PNG» собирает 1-битный ч/б файл{" "}
+                    {fmt(sel.maxStitches)} × {fmt(sel.rows)} px под эту деталь. Ориентацию верх/низ
+                    проверьте в AYAB Studio.
                   </p>
+                </div>
+
+                <div className="kn-panel">
+                  <div className="kn-panel-head">
+                    <b>Машина AYAB</b>
+                    <span>{ayabConnLabel}</span>
+                  </div>
+                  <div className="kn-machine">
+                    <div className="kn-machine-row">
+                      {ayabConn === "connected" ? (
+                        <button
+                          type="button"
+                          className="kn-btn"
+                          onClick={() => void disconnectAyab()}
+                        >
+                          Отключить
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="kn-btn kn-btn-primary"
+                          disabled={!serialSupported || ayabConn === "connecting"}
+                          onClick={() => void connectAyab()}
+                        >
+                          {ayabConn === "connecting" ? "Подключаю…" : "Подключить"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="kn-btn"
+                        disabled={ayabConn !== "connected"}
+                        onClick={() => void requestAyabInfo()}
+                      >
+                        Проверить связь
+                      </button>
+                      <button
+                        type="button"
+                        className="kn-btn"
+                        disabled={ayabConn !== "connected" || ayabInit === "sending"}
+                        onClick={() => void initAyab()}
+                      >
+                        {ayabInit === "sending" ? "Инициализирую…" : "Инициализировать KH910"}
+                      </button>
+                    </div>
+                    {ayabConn === "connected" && !ayabVersion && (
+                      <p className="kn-machine-status">Порт открыт, жду ответ AYAB…</p>
+                    )}
+                    {ayabVersion && <p className="kn-machine-ok">{ayabVersion}</p>}
+                    {ayabInit === "ok" && (
+                      <p className="kn-machine-ok">KH910 инициализирован. Иглы не двигались.</p>
+                    )}
+                    {ayabInit === "error" && ayabInitError && (
+                      <p className="kn-machine-error">{ayabInitError}</p>
+                    )}
+                    {ayabConnError && <p className="kn-machine-error">{ayabConnError}</p>}
+                    <div className="kn-full-send">
+                      <p className="kn-machine-status">
+                        <b>Вязание детали:</b> {sel.rows} рядов, ширина{" "}
+                        {Math.min(200, Math.round(sel.maxStitches))} игл, по центру машины.
+                      </p>
+                      <label className="kn-full-row">
+                        <span>С ряда</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.max(1, sel.rows)}
+                          step="1"
+                          value={fullStartRow}
+                          disabled={
+                            ayabTest === "preparing" ||
+                            ayabTest === "armed" ||
+                            ayabTest === "waiting" ||
+                            ayabTest === "sent"
+                          }
+                          onChange={(e) =>
+                            setFullStartRow(
+                              clampNum(e.target.value, 1, 1, Math.max(1, sel.rows)),
+                            )
+                          }
+                        />
+                        <span>из {sel.rows}</span>
+                      </label>
+                      <label className="kn-test-check">
+                        <input
+                          type="checkbox"
+                          checked={fullSendConfirmed}
+                          onChange={(e) => setFullSendConfirmed(e.target.checked)}
+                        />
+                        <span>Пряжа заправлена, каретка на стороне начала ряда</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="kn-btn kn-btn-primary"
+                        disabled={
+                          ayabConn !== "connected" ||
+                          ayabInit !== "ok" ||
+                          !pattern ||
+                          !fullSendConfirmed ||
+                          ayabTest === "preparing" ||
+                          ayabTest === "armed" ||
+                          ayabTest === "waiting" ||
+                          ayabTest === "sent"
+                        }
+                        onClick={() => void startAyabFull()}
+                      >
+                        {ayabTest === "preparing"
+                          ? "Готовлю…"
+                          : ayabTest === "waiting" || ayabTest === "sent"
+                            ? "Идёт вязание…"
+                            : "Вязать деталь"}
+                      </button>
+                      <p className="kn-note">
+                        Это отбор игл основной игольницы по рисунку. Для всей детали лучше
+                        поставить 0 повторов — рисунок заполнит всю ширину и высоту. Резинка 2×2 и
+                        двухфонтурные операции — вручную на KR850.
+                      </p>
+                    </div>
+                    <div className="kn-test">
+                      <div className="kn-test-grid">
+                        <label>
+                          Игл в работе
+                          <input
+                            type="number"
+                            min="2"
+                            max="200"
+                            step="1"
+                            value={testNeedleCount}
+                            disabled={
+                              ayabTest === "preparing" ||
+                              ayabTest === "armed" ||
+                              ayabTest === "waiting" ||
+                              ayabTest === "sent"
+                            }
+                            onChange={(e) => {
+                              const next = clampNum(e.target.value, 40, 2, 200);
+                              setTestNeedleCount(next);
+                              setTestStartNeedle(-Math.floor(next / 2));
+                            }}
+                          />
+                        </label>
+                        <label>
+                          С иглы (0 — центр)
+                          <input
+                            type="number"
+                            min="-100"
+                            max={Math.max(-100, 99 - (testNeedleCount - 1))}
+                            step="1"
+                            value={testStartNeedle}
+                            disabled={
+                              ayabTest === "preparing" ||
+                              ayabTest === "armed" ||
+                              ayabTest === "waiting" ||
+                              ayabTest === "sent"
+                            }
+                            onChange={(e) =>
+                              setTestStartNeedle(
+                                clampNum(
+                                  e.target.value,
+                                  -20,
+                                  -100,
+                                  Math.max(-100, 99 - (testNeedleCount - 1)),
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                        <label>
+                          Рядов теста
+                          <input
+                            type="number"
+                            min="1"
+                            max="50"
+                            step="1"
+                            value={testRowCount}
+                            disabled={
+                              ayabTest === "preparing" ||
+                              ayabTest === "armed" ||
+                              ayabTest === "waiting" ||
+                              ayabTest === "sent"
+                            }
+                            onChange={(e) =>
+                              setTestRowCount(clampNum(e.target.value, 5, 1, 50))
+                            }
+                          />
+                        </label>
+                      </div>
+                      <label className="kn-test-check">
+                        <input
+                          type="checkbox"
+                          checked={testConfirmed}
+                          onChange={(e) => setTestConfirmed(e.target.checked)}
+                        />
+                        <span>Каретка слева, пряжи нет — разрешаю тест</span>
+                      </label>
+                      <label className="kn-test-check">
+                        <input
+                          type="checkbox"
+                          checked={soundEnabled}
+                          onChange={(e) => {
+                            setSoundEnabled(e.target.checked);
+                            soundEnabledRef.current = e.target.checked;
+                          }}
+                        />
+                        <span>Звуковой сигнал по завершении</span>
+                      </label>
+                      <div className="kn-test-row">
+                        <button
+                          type="button"
+                          className="kn-btn"
+                          disabled={
+                            ayabConn !== "connected" ||
+                            ayabInit !== "ok" ||
+                            !pattern ||
+                            !testConfirmed ||
+                            ayabTest === "preparing" ||
+                            ayabTest === "waiting" ||
+                            ayabTest === "armed" ||
+                            ayabTest === "sent"
+                          }
+                          onClick={() => void startAyabTest()}
+                        >
+                          {ayabTest === "preparing"
+                            ? "Готовлю…"
+                            : ayabTest === "armed"
+                              ? "Жду каретку…"
+                              : "Тест рядов"}
+                        </button>
+                        <button
+                          type="button"
+                          className="kn-btn"
+                          disabled={
+                            ayabTest !== "preparing" &&
+                            ayabTest !== "waiting" &&
+                            ayabTest !== "armed" &&
+                            ayabTest !== "sent"
+                          }
+                          onClick={() => void stopAyabTest()}
+                        >
+                          Стоп
+                        </button>
+                      </div>
+                      {!pattern && (
+                        <p className="kn-note">Сначала назначьте рисунок выбранной детали.</p>
+                      )}
+                      {pattern && (
+                        <p className="kn-note">
+                          Тест возьмёт {testRowCount} ряд(ов) начиная с ряда с максимумом игл,
+                          разложит по {testNeedleCount} иглам с учётом повторов и смещения. Пряжи нет.
+                          «С иглы» — машинные номера: 0 центр, минус левее, плюс правее; для 40 игл
+                          по центру это −20.
+                        </p>
+                      )}
+                      {ayabTestMessage && (
+                        <p
+                          className={
+                            ayabTest === "error"
+                              ? "kn-machine-error"
+                              : ayabTest === "done"
+                                ? "kn-machine-ok"
+                                : "kn-machine-status"
+                          }
+                        >
+                          {ayabTestMessage}
+                        </p>
+                      )}
+                    </div>
+                    {!serialSupported && (
+                      <p className="kn-note">
+                        Web Serial работает в Chrome или Edge на этом компьютере. В Tauri-окне
+                        подключение может быть недоступно.
+                      </p>
+                    )}
+                    <p className="kn-note">
+                      Если AYAB Desktop открыт — закройте его: порт может быть занят. «Инициализировать
+                      KH910» только сообщает тип машины; иглы не двигаются.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="kn-panel">
@@ -1165,11 +2880,13 @@ function PieceChart({
   analysis,
   gauge,
   ayab,
+  placement,
   showAyab,
 }: {
   analysis: PieceAnalysis;
   gauge: Gauge;
   ayab?: AyabPattern;
+  placement?: Placement;
   showAyab: boolean;
 }) {
   const sx = gauge.stsPer10 / 10;
@@ -1182,7 +2899,15 @@ function PieceChart({
   const clipId = `knClip${uid}`;
   const patternId = `knPat${uid}`;
   const showPattern = Boolean(ayab && showAyab);
-  const patternOffset = ayab ? (totalW - ayab.width) / 2 : 0;
+  const place = placement ?? DEFAULT_PLACEMENT;
+  const blockW = ayab ? (place.repeatX > 0 ? ayab.width * place.repeatX : totalW) : 0;
+  const blockH = ayab ? (place.repeatY > 0 ? ayab.height * place.repeatY : H) : 0;
+  const blockX =
+    ayab && place.repeatX > 0
+      ? Math.round((place.centerX ? (totalW - blockW) / 2 : 0) + place.offsetX)
+      : 0;
+  const blockY =
+    ayab && place.repeatY > 0 ? Math.round(H - blockH - place.offsetY) : 0;
 
   const pathFor = (mirror: boolean) =>
     analysis.points
@@ -1225,7 +2950,7 @@ function PieceChart({
             width={ayab.width}
             height={ayab.height}
             patternUnits="userSpaceOnUse"
-            patternTransform={`translate(${patternOffset} 0)`}
+            patternTransform={`translate(${blockX} ${blockY})`}
           >
             <image
               href={ayab.dataUrl}
@@ -1257,12 +2982,12 @@ function PieceChart({
           className={y % 50 === 0 ? "kn-grid-major" : "kn-grid"}
         />
       ))}
-      {showPattern && ayab && (
+      {showPattern && ayab && blockW > 0 && blockH > 0 && (
         <rect
-          x={0}
-          y={0}
-          width={totalW}
-          height={H}
+          x={blockX}
+          y={blockY}
+          width={blockW}
+          height={blockH}
           fill={`url(#${patternId})`}
           clipPath={`url(#${clipId})`}
           opacity={0.85}
