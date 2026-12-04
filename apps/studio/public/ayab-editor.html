@@ -207,6 +207,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button class="btn" id="close" type="button" title="Закрыть без сохранения (Esc)">Закрыть</button>
         <button class="btn" id="download" type="button">Скачать PNG</button>
         <button class="btn primary" id="apply" type="button">Применить в студии</button>
       </div>
@@ -799,7 +800,36 @@
           });
         }
 
+        function hasInk() {
+          for (let i = 0; i < state.grid.length; i++) if (state.grid[i]) return true;
+          return false;
+        }
+
+        function closeEditor() {
+          if (window.opener && !window.opener.closed) {
+            window.close();
+            return;
+          }
+          if (history.length > 1) {
+            history.back();
+            return;
+          }
+          statusEl.textContent = "Закройте вкладку — изменений не сохраняли";
+        }
+
+        document.getElementById("close").addEventListener("click", closeEditor);
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeEditor();
+          }
+        });
+
         document.getElementById("download").addEventListener("click", async () => {
+          if (!hasInk()) {
+            alert("Рисунок пустой — сначала нарисуйте или загрузите схему, либо закройте окно кнопкой «Закрыть».");
+            return;
+          }
           try {
             const blob = await makePng();
             downloadBlob(blob, "AYAB_" + filePart(currentName()) + "_" + state.cols + "x" + state.rows + ".png");
@@ -810,6 +840,10 @@
         });
 
         document.getElementById("apply").addEventListener("click", async () => {
+          if (!hasInk()) {
+            alert("Рисунок пустой — нечего применять. Нарисуйте схему или закройте окно кнопкой «Закрыть».");
+            return;
+          }
           try {
             const blob = await makePng();
             const dataUrl = await blobToDataUrl(blob);
