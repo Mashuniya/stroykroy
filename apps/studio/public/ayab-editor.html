@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Рисунок AYAB — редактор по клеткам</title>
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --surface: #fffdf8;
+        --ink: #2c241d;
+        --muted: #7a6e63;
+        --line: #ddd3c4;
+        --accent: #3f6b52;
+        --accent-2: #b85c43;
+        --shadow: 0 10px 30px -18px rgba(70, 50, 30, 0.5);
+        color-scheme: light;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding: 14px 20px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand { display: flex; gap: 12px; align-items: center; }
+      .mark {
+        width: 38px; height: 38px; border-radius: 12px;
+        display: grid; place-items: center;
+        background: var(--accent); color: #fff; font-size: 22px;
+      }
+      h1 { margin: 0; font-size: 20px; line-height: 1.15; }
+      .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+      .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .btn {
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .btn:hover { background: #f7f4ed; }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .btn.primary:hover { background: #355a45; }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 226px minmax(0, 1fr);
+        gap: 14px;
+        padding: 14px;
+        height: calc(100vh - 68px);
+        min-height: 420px;
+      }
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px;
+        overflow: auto;
+        box-shadow: var(--shadow);
+      }
+      .group { margin-bottom: 14px; }
+      .group h2 {
+        margin: 0 0 6px;
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .tools { display: grid; gap: 5px; }
+      .tool {
+        display: flex; align-items: center; gap: 8px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        padding: 7px 8px;
+        text-align: left;
+        font-size: 13px;
+      }
+      .tool:hover { background: #f5f0e7; }
+      .tool.active {
+        background: #e8f0ea;
+        border-color: #b7cbbb;
+        color: #2f5a43;
+        font-weight: 600;
+      }
+      .tool .ico { width: 20px; text-align: center; font-size: 15px; }
+      kbd {
+        margin-left: auto;
+        padding: 0 4px;
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        background: #f4efe5;
+        color: var(--muted);
+        font: 9px/16px "Segoe UI", system-ui, sans-serif;
+      }
+      .row { display: flex; gap: 5px; flex-wrap: wrap; }
+      .row .btn { padding: 6px 9px; font-size: 12px; }
+      .mini {
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 7px;
+        padding: 5px 8px;
+        font-size: 12px;
+      }
+      .mini.active { background: #e8f0ea; border-color: #b7cbbb; color: #2f5a43; font-weight: 600; }
+      label.field {
+        display: grid;
+        gap: 3px;
+        margin-bottom: 7px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      label.field input {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 6px 8px;
+        background: #fff;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .zoom-row { display: flex; align-items: center; gap: 6px; }
+      .zoom-row .mini { min-width: 30px; text-align: center; }
+      .hint { color: var(--muted); font-size: 11px; margin: 0; }
+      .file-label {
+        display: inline-flex; align-items: center; justify-content: center;
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        padding: 7px 9px;
+        font-size: 12px;
+        cursor: pointer;
+        width: 100%;
+      }
+      .file-label:hover { background: #f7f4ed; }
+
+      .stage {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 8px;
+        min-width: 0;
+      }
+      .stage-bar, .stage-foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 11px;
+        flex-wrap: wrap;
+      }
+      .canvas-wrap {
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background:
+          linear-gradient(45deg, #ece6db 25%, transparent 25%, transparent 75%, #ece6db 75%),
+          linear-gradient(45deg, #ece6db 25%, #f4f1ea 25%, #f4f1ea 75%, #ece6db 75%);
+        background-size: 18px 18px;
+        background-position: 0 0, 9px 9px;
+        box-shadow: var(--shadow);
+        display: block;
+        padding: 16px;
+      }
+      canvas {
+        margin: 0 auto;
+        display: block;
+        background: #fff;
+        box-shadow: 0 3px 14px rgba(50, 40, 30, 0.18);
+        cursor: crosshair;
+        touch-action: none;
+        image-rendering: pixelated;
+      }
+      .canvas-wrap::-webkit-scrollbar { width: 10px; height: 10px; }
+      .canvas-wrap::-webkit-scrollbar-thumb { background: #c9bfae; border-radius: 99px; }
+
+      @media (max-width: 760px) {
+        .layout { grid-template-columns: 1fr; height: auto; }
+        .panel { max-height: none; }
+        .stage { min-height: 60vh; }
+        .canvas-wrap { min-height: 55vh; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <div class="mark">✳</div>
+        <div>
+          <h1>Рисунок AYAB</h1>
+          <p>1 клетка = 1 петля · 1 ряд · чёрное — рисунок</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn" id="download" type="button">Скачать PNG</button>
+        <button class="btn primary" id="apply" type="button">Применить в студии</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="panel">
+        <section class="group">
+          <h2>Рисунок</h2>
+          <label class="field">Название
+            <input id="patternName" type="text" maxlength="60" placeholder="например, снежинка" />
+          </label>
+        </section>
+
+        <section class="group">
+          <h2>Инструмент</h2>
+          <div class="tools" id="tools">
+            <button class="tool active" data-tool="pencil" type="button"><span class="ico">✏</span>Карандаш <kbd>B</kbd></button>
+            <button class="tool" data-tool="eraser" type="button"><span class="ico">⌫</span>Ластик <kbd>E</kbd></button>
+            <button class="tool" data-tool="line" type="button"><span class="ico">╱</span>Линия <kbd>L</kbd></button>
+            <button class="tool" data-tool="rect" type="button"><span class="ico">▭</span>Прямоугольник <kbd>R</kbd></button>
+            <button class="tool" data-tool="fill" type="button"><span class="ico">▣</span>Заливка <kbd>G</kbd></button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>Размер рисунка</h2>
+          <label class="field">Ширина, клеток
+            <input id="cols" type="number" min="1" max="200" value="100" />
+          </label>
+          <label class="field">Высота, клеток
+            <input id="rows" type="number" min="1" max="500" value="100" />
+          </label>
+        </section>
+
+        <section class="group">
+          <h2>Правка</h2>
+          <div class="row">
+            <button class="mini" id="undo" type="button" title="Отменить (Ctrl+Z)">↶ Отмена</button>
+            <button class="mini" id="redo" type="button" title="Повторить (Ctrl+Y)">↷</button>
+            <button class="mini" id="mirror" type="button" title="Зеркалить по вертикали (M)">⇄ Зеркало</button>
+            <button class="mini" id="toggleGrid" type="button" title="Показать/скрыть сетку"># Сетка</button>
+            <button class="mini" id="invert" type="button" title="Поменять чёрное и белое">Инверсия</button>
+            <button class="mini" id="clear" type="button">Очистить</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>Масштаб</h2>
+          <div class="zoom-row">
+            <button class="mini" id="zoomOut" type="button">−</button>
+            <span class="mini" id="zoomLabel">×4</span>
+            <button class="mini" id="zoomIn" type="button">+</button>
+            <button class="mini" id="fit" type="button">Вписать</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>Готовая схема</h2>
+          <label class="file-label">
+            Загрузить схему
+            <input id="import" type="file" accept=".png,.pat,.stp,image/png" hidden />
+          </label>
+        </section>
+
+        <p class="hint">
+          Рисуйте мышью или пальцем. Чёрные клетки — рисунок, белые — фон. Ширина до 200 клеток
+          (AYAB), высота до 500.
+        </p>
+      </aside>
+
+      <section class="stage">
+        <div class="stage-bar">
+          <span id="dims">100 × 100</span>
+          <span id="cellInfo">клетка 4 px</span>
+        </div>
+        <div class="canvas-wrap" id="wrap">
+          <canvas id="grid"></canvas>
+        </div>
+        <div class="stage-foot">
+          <span id="hint">Карандаш: зажмите и ведите. Ctrl+Z — отмена.</span>
+          <span id="status">x: — · y: —</span>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (() => {
+        "use strict";
+
+        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+        const params = new URLSearchParams(location.search);
+        const patternNameInput = document.getElementById("patternName");
+        patternNameInput.value = params.get("name") || "рисунок";
+        const pieceName = params.get("piece") || "";
+        let currentPatternId = params.get("patternId") || "";
+
+        const canvas = document.getElementById("grid");
+        const ctx = canvas.getContext("2d");
+        const wrap = document.getElementById("wrap");
+        const dimsEl = document.getElementById("dims");
+        const cellInfoEl = document.getElementById("cellInfo");
+        const statusEl = document.getElementById("status");
+        const zoomLabel = document.getElementById("zoomLabel");
+        const colsInput = document.getElementById("cols");
+        const rowsInput = document.getElementById("rows");
+        const undoBtn = document.getElementById("undo");
+        const redoBtn = document.getElementById("redo");
+        const mirrorBtn = document.getElementById("mirror");
+        const gridBtn = document.getElementById("toggleGrid");
+        const importInput = document.getElementById("import");
+
+        const state = {
+          cols: clamp(Number(params.get("w")) || 100, 1, 200),
+          rows: clamp(Number(params.get("h")) || 100, 1, 500),
+          zoom: 4,
+          tool: "pencil",
+          mirror: false,
+          showGrid: true,
+          grid: null,
+        };
+        state.grid = new Uint8Array(state.cols * state.rows);
+        let undoStack = [];
+        let redoStack = [];
+        let stroke = null;
+
+        function maxZoom() {
+          return clamp(Math.floor(4000 / Math.max(state.cols, state.rows)), 2, 20);
+        }
+
+        function fitZoom() {
+          const w = Math.max(200, wrap.clientWidth - 36);
+          const h = Math.max(200, wrap.clientHeight - 36);
+          return clamp(Math.floor(Math.min(w / state.cols, h / state.rows)), 2, maxZoom());
+        }
+
+        function pushHistory() {
+          undoStack.push({ cols: state.cols, rows: state.rows, grid: state.grid.slice() });
+          if (undoStack.length > 60) undoStack.shift();
+          redoStack = [];
+          syncHistory();
+        }
+
+        function syncHistory() {
+          undoBtn.disabled = undoStack.length === 0;
+          redoBtn.disabled = redoStack.length === 0;
+        }
+
+        function undo() {
+          if (!undoStack.length) return;
+          redoStack.push({ cols: state.cols, rows: state.rows, grid: state.grid.slice() });
+          const snapshot = undoStack.pop();
+          state.cols = snapshot.cols;
+          state.rows = snapshot.rows;
+          state.grid = snapshot.grid;
+          state.zoom = clamp(state.zoom, 2, maxZoom());
+          syncHistory();
+          render();
+        }
+
+        function redo() {
+          if (!redoStack.length) return;
+          undoStack.push({ cols: state.cols, rows: state.rows, grid: state.grid.slice() });
+          const snapshot = redoStack.pop();
+          state.cols = snapshot.cols;
+          state.rows = snapshot.rows;
+          state.grid = snapshot.grid;
+          state.zoom = clamp(state.zoom, 2, maxZoom());
+          syncHistory();
+          render();
+        }
+
+        function syncInputs() {
+          colsInput.value = String(state.cols);
+          rowsInput.value = String(state.rows);
+          zoomLabel.textContent = "×" + state.zoom;
+          dimsEl.textContent = state.cols + " × " + state.rows;
+          cellInfoEl.textContent = "клетка " + state.zoom + " px";
+        }
+
+        function index(x, y) {
+          return y * state.cols + x;
+        }
+
+        function render() {
+          const { cols, rows, zoom } = state;
+          canvas.width = cols * zoom;
+          canvas.height = rows * zoom;
+          canvas.style.width = cols * zoom + "px";
+          canvas.style.height = rows * zoom + "px";
+          ctx.imageSmoothingEnabled = false;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          ctx.fillStyle = "#24201c";
+          for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+              if (state.grid[index(x, y)]) ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+            }
+          }
+
+          if (state.showGrid) {
+            const step = zoom >= 6 ? 1 : zoom >= 3 ? 5 : 10;
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "rgba(120, 100, 80, .18)";
+            ctx.beginPath();
+            for (let x = step; x < cols; x += step) {
+              if (x % 10 === 0) continue;
+              ctx.moveTo(x * zoom + 0.5, 0);
+              ctx.lineTo(x * zoom + 0.5, rows * zoom);
+            }
+            for (let y = step; y < rows; y += step) {
+              if (y % 10 === 0) continue;
+              ctx.moveTo(0, y * zoom + 0.5);
+              ctx.lineTo(cols * zoom, y * zoom + 0.5);
+            }
+            ctx.stroke();
+
+            ctx.strokeStyle = "rgba(80, 60, 40, .35)";
+            ctx.beginPath();
+            for (let x = 10; x < cols; x += 10) {
+              ctx.moveTo(x * zoom + 0.5, 0);
+              ctx.lineTo(x * zoom + 0.5, rows * zoom);
+            }
+            for (let y = 10; y < rows; y += 10) {
+              ctx.moveTo(0, y * zoom + 0.5);
+              ctx.lineTo(cols * zoom, y * zoom + 0.5);
+            }
+            ctx.stroke();
+          }
+
+          if (stroke && stroke.preview && stroke.preview.length) {
+            ctx.fillStyle = stroke.tool === "eraser" ? "rgba(255,255,255,.75)" : "rgba(40,32,25,.45)";
+            for (const [x, y] of stroke.preview) {
+              ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+              if (state.mirror) {
+                ctx.fillRect((cols - 1 - x) * zoom, y * zoom, zoom, zoom);
+              }
+            }
+          }
+
+          ctx.strokeStyle = "rgba(60, 45, 30, .55)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(0.5, 0.5, canvas.width - 1, canvas.height - 1);
+          syncInputs();
+        }
+
+        function cellAt(event) {
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          const x = Math.floor(((event.clientX - rect.left) / rect.width) * state.cols);
+          const y = Math.floor(((event.clientY - rect.top) / rect.height) * state.rows);
+          if (x < 0 || y < 0 || x >= state.cols || y >= state.rows) return null;
+          return { x, y };
+        }
+
+        function setCell(x, y, value) {
+          if (x < 0 || y < 0 || x >= state.cols || y >= state.rows) return;
+          state.grid[index(x, y)] = value;
+          if (state.mirror) {
+            const mx = state.cols - 1 - x;
+            if (mx !== x) state.grid[index(mx, y)] = value;
+          }
+        }
+
+        function linePoints(x0, y0, x1, y1) {
+          const points = [];
+          let dx = Math.abs(x1 - x0);
+          let dy = -Math.abs(y1 - y0);
+          let sx = x0 < x1 ? 1 : -1;
+          let sy = y0 < y1 ? 1 : -1;
+          let err = dx + dy;
+          let x = x0;
+          let y = y0;
+          for (;;) {
+            points.push([x, y]);
+            if (x === x1 && y === y1) break;
+            const e2 = 2 * err;
+            if (e2 >= dy) {
+              err += dy;
+              x += sx;
+            }
+            if (e2 <= dx) {
+              err += dx;
+              y += sy;
+            }
+          }
+          return points;
+        }
+
+        function rectPoints(a, b) {
+          const x0 = Math.min(a.x, b.x);
+          const x1 = Math.max(a.x, b.x);
+          const y0 = Math.min(a.y, b.y);
+          const y1 = Math.max(a.y, b.y);
+          const points = [];
+          for (let x = x0; x <= x1; x++) {
+            points.push([x, y0]);
+            points.push([x, y1]);
+          }
+          for (let y = y0 + 1; y < y1; y++) {
+            points.push([x0, y]);
+            points.push([x1, y]);
+          }
+          return points;
+        }
+
+        function floodRaw(x, y, value) {
+          const target = state.grid[index(x, y)];
+          if (target === value) return;
+          const stack = [index(x, y)];
+          state.grid[index(x, y)] = value;
+          while (stack.length) {
+            const idx = stack.pop();
+            const cx = idx % state.cols;
+            const cy = (idx / state.cols) | 0;
+            const neighbours = [
+              [cx - 1, cy],
+              [cx + 1, cy],
+              [cx, cy - 1],
+              [cx, cy + 1],
+            ];
+            for (const [nx, ny] of neighbours) {
+              if (nx < 0 || ny < 0 || nx >= state.cols || ny >= state.rows) continue;
+              const nIdx = index(nx, ny);
+              if (state.grid[nIdx] === target) {
+                state.grid[nIdx] = value;
+                stack.push(nIdx);
+              }
+            }
+          }
+        }
+
+        function flood(x, y) {
+          floodRaw(x, y, 1);
+          if (state.mirror) {
+            const mx = state.cols - 1 - x;
+            if (mx !== x) floodRaw(mx, y, 1);
+          }
+        }
+
+        function updateStatus(cell) {
+          statusEl.textContent = cell ? "x: " + (cell.x + 1) + " · y: " + (cell.y + 1) : "x: — · y: —";
+        }
+
+        canvas.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          const cell = cellAt(event);
+          if (!cell) return;
+          event.preventDefault();
+          canvas.setPointerCapture(event.pointerId);
+
+          if (state.tool === "fill") {
+            pushHistory();
+            flood(cell.x, cell.y);
+            render();
+            return;
+          }
+
+          pushHistory();
+          stroke = {
+            tool: state.tool,
+            start: cell,
+            last: cell,
+            current: cell,
+            preview: [],
+          };
+          if (state.tool === "pencil" || state.tool === "eraser") {
+            setCell(cell.x, cell.y, state.tool === "eraser" ? 0 : 1);
+          }
+          render();
+        });
+
+        canvas.addEventListener("pointermove", (event) => {
+          const cell = cellAt(event);
+          updateStatus(cell);
+          if (!stroke || !cell) return;
+
+          if (stroke.tool === "pencil" || stroke.tool === "eraser") {
+            const value = stroke.tool === "eraser" ? 0 : 1;
+            for (const [x, y] of linePoints(stroke.last.x, stroke.last.y, cell.x, cell.y)) {
+              setCell(x, y, value);
+            }
+            stroke.last = cell;
+            render();
+            return;
+          }
+
+          stroke.current = cell;
+          stroke.preview =
+            stroke.tool === "line"
+              ? linePoints(stroke.start.x, stroke.start.y, cell.x, cell.y)
+              : rectPoints(stroke.start, cell);
+          render();
+        });
+
+        function finishStroke() {
+          if (!stroke) return;
+          if ((stroke.tool === "line" || stroke.tool === "rect") && stroke.preview) {
+            for (const [x, y] of stroke.preview) setCell(x, y, 1);
+          }
+          stroke = null;
+          render();
+        }
+
+        canvas.addEventListener("pointerup", finishStroke);
+        canvas.addEventListener("pointercancel", finishStroke);
+        canvas.addEventListener("pointerleave", () => updateStatus(null));
+        canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+
+        function setTool(tool) {
+          state.tool = tool;
+          for (const button of document.querySelectorAll("[data-tool]")) {
+            button.classList.toggle("active", button.getAttribute("data-tool") === tool);
+          }
+          canvas.style.cursor = tool === "fill" ? "copy" : "crosshair";
+        }
+
+        document.getElementById("tools").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-tool]");
+          if (button) setTool(button.getAttribute("data-tool"));
+        });
+
+        document.getElementById("undo").addEventListener("click", undo);
+        document.getElementById("redo").addEventListener("click", redo);
+
+        mirrorBtn.addEventListener("click", () => {
+          state.mirror = !state.mirror;
+          mirrorBtn.classList.toggle("active", state.mirror);
+        });
+
+        gridBtn.addEventListener("click", () => {
+          state.showGrid = !state.showGrid;
+          gridBtn.classList.toggle("active", state.showGrid);
+          render();
+        });
+        gridBtn.classList.add("active");
+
+        document.getElementById("invert").addEventListener("click", () => {
+          pushHistory();
+          for (let i = 0; i < state.grid.length; i++) state.grid[i] = state.grid[i] ? 0 : 1;
+          render();
+        });
+
+        document.getElementById("clear").addEventListener("click", () => {
+          if (!state.grid.some(Boolean)) return;
+          if (!confirm("Очистить рисунок?")) return;
+          pushHistory();
+          state.grid.fill(0);
+          render();
+        });
+
+        function resize(nextCols, nextRows) {
+          nextCols = clamp(Math.round(nextCols), 1, 200);
+          nextRows = clamp(Math.round(nextRows), 1, 500);
+          if (nextCols === state.cols && nextRows === state.rows) {
+            syncInputs();
+            return;
+          }
+          pushHistory();
+          const next = new Uint8Array(nextCols * nextRows);
+          for (let y = 0; y < Math.min(nextRows, state.rows); y++) {
+            for (let x = 0; x < Math.min(nextCols, state.cols); x++) {
+              next[y * nextCols + x] = state.grid[y * state.cols + x];
+            }
+          }
+          state.cols = nextCols;
+          state.rows = nextRows;
+          state.grid = next;
+          state.zoom = clamp(state.zoom, 2, maxZoom());
+          render();
+        }
+
+        colsInput.addEventListener("change", () => resize(Number(colsInput.value), state.rows));
+        rowsInput.addEventListener("change", () => resize(state.cols, Number(rowsInput.value)));
+        [colsInput, rowsInput].forEach((input) => {
+          input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") input.blur();
+          });
+        });
+
+        document.getElementById("zoomIn").addEventListener("click", () => {
+          state.zoom = clamp(state.zoom + 1, 2, maxZoom());
+          render();
+        });
+        document.getElementById("zoomOut").addEventListener("click", () => {
+          state.zoom = clamp(state.zoom - 1, 2, maxZoom());
+          render();
+        });
+        document.getElementById("fit").addEventListener("click", () => {
+          state.zoom = fitZoom();
+          render();
+        });
+
+        // --- 1-битный PNG (AYAB) ---
+        const CRC_TABLE = (() => {
+          const table = new Uint32Array(256);
+          for (let n = 0; n < 256; n++) {
+            let c = n;
+            for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+            table[n] = c >>> 0;
+          }
+          return table;
+        })();
+
+        function crc32(bytes) {
+          let c = 0xffffffff;
+          for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+          return (c ^ 0xffffffff) >>> 0;
+        }
+
+        function pngChunk(type, data) {
+          const typeBytes = new TextEncoder().encode(type);
+          const out = new Uint8Array(12 + data.length);
+          const view = new DataView(out.buffer);
+          view.setUint32(0, data.length);
+          out.set(typeBytes, 4);
+          out.set(data, 8);
+          const crcInput = new Uint8Array(typeBytes.length + data.length);
+          crcInput.set(typeBytes);
+          crcInput.set(data, typeBytes.length);
+          view.setUint32(8 + data.length, crc32(crcInput));
+          return out;
+        }
+
+        async function deflate(bytes) {
+          const Ctor = window.CompressionStream;
+          if (!Ctor) throw new Error("no CompressionStream");
+          const stream = new Blob([bytes]).stream().pipeThrough(new Ctor("deflate"));
+          return new Uint8Array(await new Response(stream).arrayBuffer());
+        }
+
+        async function makePng() {
+          const { cols, rows, grid } = state;
+          const rowBytes = Math.ceil(cols / 8);
+          const raw = new Uint8Array((rowBytes + 1) * rows);
+          for (let y = 0; y < rows; y++) {
+            const row = y * (rowBytes + 1);
+            raw[row] = 0;
+            for (let x = 0; x < cols; x++) {
+              if (!grid[y * cols + x]) raw[row + 1 + (x >> 3)] |= 0x80 >> (x & 7);
+            }
+          }
+          const pixels = await deflate(raw);
+          const ihdr = new Uint8Array(13);
+          const view = new DataView(ihdr.buffer);
+          view.setUint32(0, cols);
+          view.setUint32(4, rows);
+          ihdr[8] = 1;
+          ihdr[9] = 0;
+          ihdr[10] = 0;
+          ihdr[11] = 0;
+          ihdr[12] = 0;
+          return new Blob(
+            [
+              new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+              pngChunk("IHDR", ihdr),
+              pngChunk("IDAT", pixels),
+              pngChunk("IEND", new Uint8Array(0)),
+            ],
+            { type: "image/png" },
+          );
+        }
+
+        function currentName() {
+          return (patternNameInput.value || "").trim() || "рисунок";
+        }
+
+        function filePart(text) {
+          return String(text).replace(/[^\wА-Яа-яЁё.-]+/g, "_").slice(0, 60) || "рисунок";
+        }
+
+        function downloadBlob(blob, name) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        async function blobToDataUrl(blob) {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        }
+
+        document.getElementById("download").addEventListener("click", async () => {
+          try {
+            const blob = await makePng();
+            downloadBlob(blob, "AYAB_" + filePart(currentName()) + "_" + state.cols + "x" + state.rows + ".png");
+            statusEl.textContent = "PNG скачан";
+          } catch (error) {
+            alert("Не удалось сохранить PNG: " + error.message);
+          }
+        });
+
+        document.getElementById("apply").addEventListener("click", async () => {
+          try {
+            const blob = await makePng();
+            const dataUrl = await blobToDataUrl(blob);
+            if (window.opener && !window.opener.closed && location.protocol.startsWith("http")) {
+              window.opener.postMessage(
+                {
+                  type: "ayab-pattern",
+                  dataUrl,
+                  width: state.cols,
+                  height: state.rows,
+                  name: filePart(currentName()) + ".png",
+                  patternName: currentName(),
+                  patternId: currentPatternId,
+                  piece: pieceName,
+                },
+                location.origin,
+              );
+              statusEl.textContent = "Передано в студию";
+              setTimeout(() => window.close(), 500);
+            } else {
+              downloadBlob(blob, "AYAB_" + filePart(currentName()) + "_" + state.cols + "x" + state.rows + ".png");
+              statusEl.textContent = "Студия не открыта — PNG скачан";
+            }
+          } catch (error) {
+            alert("Не удалось подготовить рисунок: " + error.message);
+          }
+        });
+
+        importInput.addEventListener("change", async (event) => {
+          const file = event.target.files && event.target.files[0];
+          event.target.value = "";
+          if (!file) return;
+          const dakFile = /\.(pat|stp)$/i.test(file.name);
+          if (!dakFile && !/\.png$/i.test(file.name) && file.type !== "image/png") {
+            alert("Нужен PNG из AYAB Studio или схема машины .pat / .stp.");
+            return;
+          }
+          if (dakFile) {
+            try {
+              const { parseDak, toBitPattern } = await import("./dakImport.js");
+              const parsed = parseDak(new Uint8Array(await file.arrayBuffer()));
+              const bits = toBitPattern(parsed);
+              if (bits.width > 200) {
+                alert("Ширина " + bits.width + " петель — AYAB принимает до 200.");
+                return;
+              }
+              if (bits.height > 500) {
+                alert("Высота " + bits.height + " рядов — максимум 500.");
+                return;
+              }
+              if (state.grid.some(Boolean) && !confirm("Заменить текущий рисунок?")) return;
+              pushHistory();
+              state.cols = bits.width;
+              state.rows = bits.height;
+              state.grid = bits.bits;
+              state.zoom = fitZoom();
+              render();
+              statusEl.textContent = "Схема " + bits.width + " x " + bits.height + " загружена";
+            } catch (error) {
+              alert("Не удалось прочитать схему: " + (error && error.message ? error.message : error));
+            }
+            return;
+          }
+          try {
+            const bitmap = await createImageBitmap(file);
+            if (bitmap.width > 200) {
+              alert("Ширина " + bitmap.width + " клеток — AYAB принимает до 200.");
+              return;
+            }
+            if (bitmap.height > 500) {
+              alert("Высота " + bitmap.height + " клеток — максимум 500.");
+              return;
+            }
+            if (state.grid.some(Boolean) && !confirm("Заменить текущий рисунок?")) return;
+
+            const temp = document.createElement("canvas");
+            temp.width = bitmap.width;
+            temp.height = bitmap.height;
+            const tempCtx = temp.getContext("2d");
+            tempCtx.drawImage(bitmap, 0, 0);
+            const data = tempCtx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+            const next = new Uint8Array(bitmap.width * bitmap.height);
+            for (let i = 0; i < next.length; i++) {
+              const alpha = data[i * 4 + 3];
+              const luminance =
+                0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+              if (alpha >= 128 && luminance < 128) next[i] = 1;
+            }
+
+            pushHistory();
+            state.cols = bitmap.width;
+            state.rows = bitmap.height;
+            state.grid = next;
+            state.zoom = fitZoom();
+            render();
+          } catch {
+            alert("Не удалось прочитать PNG.");
+          }
+        });
+
+        async function loadEditorDraft() {
+          if (params.get("edit") !== "1") return;
+          try {
+            const raw = localStorage.getItem("stroykroy.ayab.editor");
+            if (!raw) return;
+            localStorage.removeItem("stroykroy.ayab.editor");
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.dataUrl) return;
+            if (!currentPatternId && parsed.id) currentPatternId = String(parsed.id);
+            if (parsed.name) patternNameInput.value = String(parsed.name).replace(/\.png$/i, "");
+            const image = await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = reject;
+              img.src = parsed.dataUrl;
+            });
+            if (image.naturalWidth > 200 || image.naturalHeight > 500) return;
+
+            const temp = document.createElement("canvas");
+            temp.width = image.naturalWidth;
+            temp.height = image.naturalHeight;
+            const tempCtx = temp.getContext("2d");
+            tempCtx.drawImage(image, 0, 0);
+            const data = tempCtx.getImageData(0, 0, temp.width, temp.height).data;
+            const next = new Uint8Array(temp.width * temp.height);
+            for (let i = 0; i < next.length; i++) {
+              const alpha = data[i * 4 + 3];
+              const luminance =
+                0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+              if (alpha >= 128 && luminance < 128) next[i] = 1;
+            }
+
+            state.cols = temp.width;
+            state.rows = temp.height;
+            state.grid = next;
+            state.zoom = fitZoom();
+            render();
+          } catch {
+            /* черновик не загрузился — начинаем с пустого */
+          }
+        }
+
+        window.addEventListener("keydown", (event) => {
+          if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+          const key = event.key.toLowerCase();
+          if ((event.ctrlKey || event.metaKey) && key === "z") {
+            event.preventDefault();
+            if (event.shiftKey) redo();
+            else undo();
+            return;
+          }
+          if ((event.ctrlKey || event.metaKey) && key === "y") {
+            event.preventDefault();
+            redo();
+            return;
+          }
+          const tools = { b: "pencil", e: "eraser", l: "line", r: "rect", g: "fill" };
+          if (tools[key]) {
+            setTool(tools[key]);
+            return;
+          }
+          if (key === "m") {
+            state.mirror = !state.mirror;
+            mirrorBtn.classList.toggle("active", state.mirror);
+          }
+          if (key === "[" || key === "]") {
+            state.zoom = clamp(state.zoom + (key === "]" ? 1 : -1), 2, maxZoom());
+            render();
+          }
+        });
+
+        syncInputs();
+        syncHistory();
+        requestAnimationFrame(() => {
+          state.zoom = fitZoom();
+          render();
+          void loadEditorDraft();
+        });
+        window.addEventListener("resize", () => {
+          updateStatus(null);
+        });
+      })();
+    </script>
+  </body>
+</html>
