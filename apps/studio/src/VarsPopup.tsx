@@ -85,15 +85,26 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose }: {
         </div>
       ) : (
         <div style={{ overflowY: "auto", fontFamily: "monospace", fontSize: 12 }}>
-          {eases.filter((e) => !q.trim() || e.k.toLowerCase().includes(q.trim().toLowerCase())).map((e) => (
-            <div key={e.k} onClick={() => onPick(e.k)} title="Клик — открыть расчёт в коде"
-              style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px", gap: 8, padding: "3px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1" }}
-              onMouseEnter={(ev) => { ev.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(ev) => { ev.currentTarget.style.background = ""; }}>
-              <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(e.k)}>{e.k.replace(/^ease_/, "").replace(/_/g, " ")}</span>
-              <span style={{ color: "#0b5d8a", whiteSpace: "nowrap" }}>{e.value}</span>
-              <span style={{ color: e.range ? "#2f6f4f" : "#b08050", whiteSpace: "nowrap" }} title="Диапазон: ease_*_min…ease_*_max">{e.range ?? "диапазон не задан"}</span>
-            </div>
-          ))}
+          {eases.filter((e) => !q.trim() || e.k.toLowerCase().includes(q.trim().toLowerCase())).map((e) => {
+            const rmin = rubyOf(`${e.k}_min`);
+            const rmax = rubyOf(`${e.k}_max`);
+            const where = rmin?.where ?? rubyOf(e.k)?.where;
+            return (
+              <div key={e.k} onClick={() => onPick(rmin ? `${e.k}_min` : e.k)} title="Клик — открыть в коде строку с диапазоном"
+                style={{ display: "grid", gridTemplateColumns: "1fr 70px 120px", gap: 8, padding: "3px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1", alignItems: "center" }}
+                onMouseEnter={(ev) => { ev.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(ev) => { ev.currentTarget.style.background = ""; }}>
+                <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(e.k)}>
+                  {e.k.replace(/^ease_/, "").replace(/_/g, " ")}
+                  {where && <span style={{ color: "#8a9a92", fontSize: 10.5 }}> · {where.replace(/^.*\//, "")}</span>}
+                  {(rmin || rmax) && <div style={{ color: "#8a9a92", fontSize: 10.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {rmin ? `${rmin.text.trim()}` : "…"}  /  {rmax ? `${rmax.text.trim()}` : "…"}
+                  </div>}
+                </span>
+                <span style={{ color: "#0b5d8a", whiteSpace: "nowrap" }}>{e.value}</span>
+                <span style={{ color: e.range ? "#2f6f4f" : "#b08050", whiteSpace: "nowrap" }} title="Диапазон: ease_*_min…ease_*_max">{e.range ?? "диапазон не задан"}</span>
+              </div>
+            );
+          })}
           {eases.length === 0 && <div style={{ padding: 10, color: "#8a9a92" }}>В этом построении нет прибавок ease_*.</div>}
         </div>
       )}
