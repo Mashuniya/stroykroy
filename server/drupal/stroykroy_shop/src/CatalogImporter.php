@@ -105,6 +105,9 @@ class CatalogImporter {
       // Построения в базе сайта не храним: они лежат только в файле модели для сервиса. Здесь только адреса фото элементов (рукав и т. п.)
       $elementPhotos = $this->elementPhotos($cid, (array) ($p['elements'] ?? []));
       $payload = [];
+      if (!empty($p['deps'])) {
+        $payload['deps'] = $p['deps'];
+      }
       if ($elementPhotos) {
         $payload['elementPhotos'] = $elementPhotos;
       }

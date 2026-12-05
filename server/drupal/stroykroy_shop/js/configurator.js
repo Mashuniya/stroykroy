@@ -1020,7 +1020,7 @@
     var offOpts = all.filter(function (o) { return o.usable === false; });
     // подпись без значения: ввод в поле не должен пересобирать блок и отбирать фокус
     var sig = JSON.stringify([on.map(optionSig), offOpts.map(optionSig)]);
-    if (sig === optionsSig) { updateOptionValues(); return; }
+    if (sig === optionsSig) { updateOptionValues(); applyDeps(); return; }
     optionsSig = sig;
     els.options.textContent = '';
     els.optCtl = {};
@@ -1064,6 +1064,42 @@
         'Эти параметры есть в лекалах, но при текущих настройках ничего не меняют. Выбрать значение можно — на чертеже это не отразится.');
     }
     updateOptionValues();
+    applyDeps();
+  }
+
+  // Связи опций: для выбранного значения родителя оставляем только разрешённые значения зависимой опции
+  function selectedOptionValue(name) {
+    var v = sel.options ? sel.options[name] : undefined;
+    if (v === undefined || v === null) {
+      var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
+      v = o ? o.value : undefined;
+    }
+    return v === undefined || v === null ? null : String(v);
+  }
+  function applyDeps() {
+    var deps = cfg.deps || {};
+    Object.keys(deps).forEach(function (parent) {
+      var pv = selectedOptionValue(parent);
+      if (pv === null) return;
+      var byVal = deps[parent] && deps[parent][pv];
+      if (!byVal) return;
+      Object.keys(byVal).forEach(function (child) {
+        var allowed = (byVal[child] || []).map(String);
+        if (!allowed.length) return;
+        var s = document.getElementById('sk-opt-' + child);
+        if (!s) return;
+        var cur = selectedOptionValue(child);
+        Array.prototype.forEach.call(s.options, function (o) {
+          var ok = allowed.indexOf(String(o.value)) >= 0;
+          o.hidden = !ok;
+          o.disabled = !ok;
+        });
+        if (cur !== null && allowed.indexOf(cur) < 0) {
+          var present = allowed.filter(function (v) { return Array.prototype.some.call(s.options, function (o) { return String(o.value) === v; }); });
+          if (present.length) { s.value = present[0]; sel.options[child] = Number(present[0]); }
+        }
+      });
+    });
   }
 
   // Одна опция: подпись, пояснение, поле и (если нужно) пометка «не влияет»
@@ -1109,6 +1145,7 @@
       s.addEventListener('change', function () {
         pendingPrev = JSON.parse(JSON.stringify(sel));
         sel.options[o.name] = Number(s.value);
+        applyDeps();
         request(true);
       });
       els.optCtl[o.name] = { kind: 'select', el: s };

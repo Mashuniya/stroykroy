@@ -29,7 +29,7 @@ import NumberField from "./NumberField.js";
 import { readUserInputs, writeUserInputs } from "./userInputs.js";
 import {
   loadConstructions, loadConstructionsFull, saveConstructions, loadSelectedId, saveSelectedId,
-  createConstruction, guessKind, ELEMENT_ROLES, SECTIONS, MODES, modeOf, CATEGORY_HINTS, KIND_TITLES, SHOP_MAX_PHOTOS, type SavedConstruction, type ElementKind, type ElementLink, type ShopInfo,
+  createConstruction, guessKind, craftOf, ELEMENT_ROLES, SECTIONS, MODES, modeOf, CATEGORY_HINTS, KIND_TITLES, SHOP_MAX_PHOTOS, type SavedConstruction, type ElementKind, type ElementLink, type ShopInfo,
 } from "./constructions.js";
 import { photoToDataUrl, dataUrlKb } from "./shopPhoto.js";
 import { runChain, linksOf, findBaseFor } from "./chain.js";
@@ -439,22 +439,26 @@ const side = segment(a0, b);
 
 /**
  * Манишка для вязальной машины (Brother KH910 + KR850, 200 игл).
- * Прямая труба (ширина — параметр «Ширина, игл»): сначала 18 см резинки 2×2 (промышленная, плотность 7–6),
- * затем 15 см двухфонтурного пресса с разбором по рисунку «пресс1».
- * Ширина задаётся параметром «Ширина, игл»: 72-0-73 = 145, стандарт+ = 148, полная шея = 151;
- * сантиметры считаются из плотности по образцу.
+ * Связана по этой схеме: 176 игл (88-88); резинка 2×2 через 1 (промышленная) — 72 ряда,
+ * затем пресс с разбором — 60 рядов на плотности 6–6.
+ * Ширина — параметр «Ширина, игл» (176); сантиметры — по плотности образца.
  */
-const MANISHKA_SCRIPT = `// Встроенная версия: 4
-// Манишка: 145–151 игл, резинка 2×2 — 18 см, затем пресс «пресс1» — 15 см.
+const MANISHKA_SCRIPT = `// Встроенная версия: 8
+// Манишка: 176 игл (88-88), резинка 2×2 через 1 — 72 ряда, пресс с разбором — 60 рядов.
 // Плотность по образцу: 28 п. × 40 р. на 10 см — поменяйте цифры, если образец другой.
 const stsPer10 = 28;
-const widthNeedles = ROUND(input("Ширина, игл", 148));                  // 72-0-73: 72 иглы влево + 0 + 73 вправо
+const rowsPer10 = 40;
+const widthNeedles = ROUND(input("Ширина, игл", 176));                  // 88-88 = 176
 const widthCm = widthNeedles * 10 / stsPer10;
-const ribCm = 18;                          // резинка 2×2, промышленная, плотность 7–6
-const pressCm = 15;                        // двухфонтурный пресс, разбор по «пресс1»
+const ribRows = 72;                        // резинка 2×2 через 1 (промышленная)
+const ribCm = ribRows * 10 / rowsPer10;
+const pressRows = 60;                      // пресс с разбором
+const pressCm = pressRows * 10 / rowsPer10;
 
-// Примечание: пряжа — белорусская п/ш 1600 м/100 г, 4 нити; резинка 2×2 — плотность 7–6.
-// Примечание: при вязании прессом каждые 4 ряда увеличивать плотность на 0,1 на обеих каретках.
+// Примечание: пряжа — белорусская п/ш 1600 м/100 г, 3 нити.
+// Примечание: резинка 2×2 через 1 (промышленная) — 72 ряда: с 5–5, каждые 10 рядов — увеличить цифру плотности на одно деление (на обеих фонтурах); с 30-го ряда 6–6, дальше без изменений.
+// Примечание: пресс с разбором — 60 рядов на плотности 6–6; основная фонтура: 5 п. в работе / 1 выкл.
+// Примечание: на месте пропуска на передней фонтуре: 2 п. в работе / 4 выкл.
 
 const rib = writePiece({
   name: "Манишка: резинка 2×2",
@@ -464,7 +468,7 @@ const rib = writePiece({
 });
 
 const press = writePiece({
-  name: "Манишка: пресс «пресс1»",
+  name: "Манишка: пресс с разбором",
   contour: [point(0, 0), point(widthCm, 0), point(widthCm, pressCm), point(0, pressCm)],
   inner: [[point(widthCm / 2, 0), point(widthCm / 2, pressCm)]],
   grain: [point(widthCm / 2, pressCm / 2), 90],
@@ -472,12 +476,14 @@ const press = writePiece({
 
 spec("manishka_needles", "Ширина, игл", widthNeedles, "игл");
 spec("manishka_width", "Ширина, см", widthCm, "см");
+spec("manishka_rib_rows", "Резинка 2×2, рядов", ribRows, "р.");
 spec("manishka_rib", "Резинка 2×2", ribCm, "см");
+spec("manishka_press_rows", "Пресс, рядов", pressRows, "р.");
 spec("manishka_press", "Пресс по рисунку", pressCm, "см");
 `;
 
 /** Версия встроенной манишки: при повышении сохранённая копия заменяется новой редакцией. */
-const MANISHKA_VERSION = 4;
+const MANISHKA_VERSION = 8;
 function manishkaScriptVersion(script: string): number {
   const m = script.match(/Встроенная версия:\s*(\d+)/);
   return m ? Number(m[1]) : 0;
@@ -580,6 +586,8 @@ function lineAtOffset(text: string, offset: number): number {
 
 export default function App() {
   const [tab, setTab] = useState<"script" | "measurements" | "catalog" | "models" | "knitting">("script");
+  const [catalogCraft, setCatalogCraft] = useState<"sew" | "knit">("sew");
+  const [modelsCraft, setModelsCraft] = useState<"sew" | "knit">("sew");
   const [M, setM] = useState<Measurements>({ ...DEFAULT_MEASUREMENTS_W_164_96_104 });
   // В какой форме заданы обхваты (полные / половины) и рост с обхватом груди (рз_1, рз_16) — построения из Leko умеют различать форму
   const [girths, setGirths] = useState<"full" | "half">("full");
@@ -716,6 +724,7 @@ export default function App() {
     const name = window.prompt("Название нового построения (например, имя модели):", "Новое построение");
     if (!name) return;
     const c = createConstruction(name, STARTER_SCRIPT);
+    c.craft = craftOf(current);
     setConstructions((prev) => [...prev, c]);
     setCurrentId(c.id);
   }
@@ -1111,7 +1120,7 @@ export default function App() {
         currency: "RUB",
         photos: sh.photos ?? [],
       };
-      return { links, id: b.id, name: b.name, mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: shownAll(b) };
+      return { links, id: b.id, name: b.name, craft: craftOf(b), mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: shownAll(b) };
     });
     // Сохранённые модели: та же структура, что у изделий, плюс снимок настроек (размер, опции, прибавки).
     // Сайт создаёт из них товар, а движок применяет настройки как значения по умолчанию.
@@ -1144,7 +1153,7 @@ export default function App() {
       const modelCategory = (ms.category ?? "").trim() || base.category || "";
       return {
         model: true,
-        links, id: m.code, name: base.name, mode: "constructor" as const,
+        links, id: m.code, name: base.name, craft: craftOf(base), mode: "constructor" as const,
         section: modelSection, category: modelCategory,
         script: base.script, shownOptions: base.shownOptions ?? null, elements,
         requiredElements: base.required ?? {}, defaultElements: attached,
@@ -1157,6 +1166,7 @@ export default function App() {
           photos: modelPhotos,
         },
         sketch: base.sketch ?? null,
+        deps: base.deps ?? null,
         shownValues: shownAll(base),
         defaults: {
           figure: o.figureId || null,
@@ -1356,6 +1366,10 @@ export default function App() {
   const [openModelId, setOpenModelId] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState(""); // «Параметры списком»: сохраняется вместе с моделью
   const openModel = models.find((m) => m.id === openModelId && orderBase && m.baseCode === codeOf(orderBase)) ?? null;
+  const craftOfBase = (baseCode: string): "sew" | "knit" => {
+    const base = constructions.find((c) => codeOf(c) === baseCode);
+    return base ? craftOf(base) : "sew";
+  };
   function saveModel(title = "", asNew = false) {
     const o = collectOrder("");
     if (!o) { showNotice("Откройте основу изделия — модель сохраняется от основы."); return; }
@@ -2356,7 +2370,7 @@ export default function App() {
         <input ref={algInputRef} type="file" accept=".alg,.ALG" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; const m = importModeRef.current; importModeRef.current = undefined; if (f) void importAlg(f, m); e.target.value = ""; }} />
         {tab === "catalog" && (
           <>
-            <Catalog list={constructions} onOpen={openFromCatalog} onImport={(m) => { importModeRef.current = m; algInputRef.current?.click(); }} />
+            <Catalog list={constructions} craft={catalogCraft} onCraft={setCatalogCraft} onOpen={openFromCatalog} onImport={(m) => { importModeRef.current = m; algInputRef.current?.click(); }} />
             <GitSync list={constructions} onChange={setConstructions} />
             <div style={{ marginTop: 16, paddingTop: 10, borderTop: "1px solid #dfe8e2" }}>
               <button data-publish onClick={publishCatalog} style={{ fontSize: 12.5 }} title="Один файл со всеми моделями каталога, их элементами и текстами построений — его будет читать сайт">⬇ Файл каталога для сайта (.json)</button>
@@ -2366,6 +2380,7 @@ export default function App() {
 
         {tab === "models" && (
           <ModelsPage models={models} onChange={setModels}
+            craft={modelsCraft} onCraft={setModelsCraft} craftOfBase={craftOfBase}
             onOpen={(m) => { applyOrder(snapshotToOrderIn(m.snapshot), `Модель ${m.code} открыта (чертёж справа); «Сохранить» обновит её`); setOpenModelId(m.id); setPasteText(m.paramText?.trim() ? m.paramText : snapshotToParamText(m.snapshot)); }}
             openId={openModel?.id ?? null}
             onExport={(m) => downloadXlsx(m.snapshot, `${m.code}.xlsx`)}
@@ -2702,7 +2717,17 @@ export default function App() {
                 )}
               </div>
             )}
-            <KnittingTab pieces={scriptResult.pieces} title={current.name} constructionId={currentId} script={script} />
+            {craftOf(current) === "knit" ? (
+              <KnittingTab pieces={scriptResult.pieces} title={current.name} constructionId={currentId} script={script} />
+            ) : (
+              <div data-kn-sew-block style={{ margin: "12px 0", padding: "12px 14px", border: "1px solid #e0c27a", background: "#fff8e6", borderRadius: 6, fontSize: 13, lineHeight: 1.5 }}>
+                <b>Это швейная выкройка — вязание по ней недоступно.</b>
+                <div style={{ marginTop: 4 }}>
+                  Чтобы открыть вкладку «Вязание», переключите тип изделия на <b>«Вязаное»</b> в блоке
+                  «В каталоге» на вкладке «Скрипт».
+                </div>
+              </div>
+            )}
           </>
         )}
 
@@ -2728,6 +2753,29 @@ export default function App() {
                 <button data-retranslate onClick={() => { if (!window.confirm("Заново перевести построение из исходного файла .ALG новым переводчиком? Ваши правки в тексте будут потеряны.")) return; const r = leko.algToScript(current.source!, { title: current.name, inputsAsConstants: true }); patchCurrent({ script: r.script }); showNotice("Построение переведено заново."); }}
                   title="Применить к этому построению последние улучшения переводчика без повторной загрузки файла">↻ перевести заново</button>
               )}
+            </div>
+
+            <div data-top-craft-bar style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", margin: "2px 0 8px", fontSize: 12.5 }}>
+              <span style={{ color: "#5a6b62" }}>Тип изделия:</span>
+              {(["sew", "knit"] as const).map((k) => (
+                <button
+                  key={k}
+                  data-top-craft={k}
+                  onClick={() => patchCurrent({ craft: k })}
+                  style={{
+                    fontSize: 12.5,
+                    padding: "3px 10px",
+                    borderRadius: 5,
+                    border: "1px solid " + (craftOf(current) === k ? "#2f6f4f" : "#c7d6cd"),
+                    background: craftOf(current) === k ? "#dff0e5" : "#fff",
+                    fontWeight: craftOf(current) === k ? "bold" : "normal",
+                    cursor: "pointer",
+                  }}
+                >
+                  {k === "sew" ? "Швейное" : "Вязаное"}
+                </button>
+              ))}
+              <span style={{ color: "#7a8a82", fontSize: 11 }}>меняет каталог и доступ к вкладке «Вязание»</span>
             </div>
 
             <details data-panel="all-inputs" style={{ marginBottom: 8, border: "1px solid #c7d6cd", borderRadius: 4, padding: "4px 8px", background: "#f9fbfa" }}>
@@ -2828,6 +2876,12 @@ export default function App() {
                 <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>В каталоге{current.category ? `: ${MODES.find((m) => m.id === modeOf(current))!.title} › ${current.section ?? SECTIONS[0]} › ${current.category}` : " (не указано)"}</summary>
                 <div style={{ display: "grid", gap: 6, marginTop: 6, fontSize: 11.5 }}>
                   {catalogLocked && <div data-note="catalog-locked" style={{ background: "#eef5f0", border: "1px solid #c7d6cd", borderRadius: 4, padding: "3px 6px", color: "#3d5a49" }}>Эти настройки заданы в файле каталог.txt — здесь только просмотр. Менять их нужно там. Фото, видимые опции и схему связей можно менять здесь.</div>}
+                  <label>Каталог
+                    <select data-meta="craft" value={craftOf(current)} onChange={(e) => patchCurrent({ craft: e.target.value as "sew" | "knit" })} style={{ width: "100%", fontSize: 12 }}>
+                      <option value="sew">Швейное</option>
+                      <option value="knit">Вязаное</option>
+                    </select>
+                  </label>
                   <label>Тип изделия
                     <select data-meta="mode" disabled={catalogLocked} value={modeOf(current)} onChange={(e) => patchCurrent({ mode: e.target.value as "ready" | "constructor" })} style={{ width: "100%", fontSize: 12 }}>
                       {MODES.map((m) => <option key={m.id} value={m.id}>{m.title} — {m.hint}</option>)}
@@ -2908,6 +2962,66 @@ export default function App() {
                       <div style={{ color: "#5a6b62", marginTop: 3 }}>Какие элементы (манжета, карманы, пояс) подключаются при выборе опций — настраивается отдельно, пользователь этого не видит.</div>
                     </div>
                   )}
+                  {modeOf(current) === "constructor" && (() => {
+                    const opts = linkOptionsOf(current);
+                    const parentName = "opt_5", childName = "facing_t";
+                    const p = opts.find((o) => o.name === parentName), c = opts.find((o) => o.name === childName);
+                    if (!p || !c) return null;
+                    const asStr = (v: unknown) => String(Array.isArray(v) ? v[0] : v);
+                    const pvals = Array.from(new Set((p.values ?? []).map(asStr)));
+                    const cvals = Array.from(new Set(["1", "2", "3", "4", "5", "0", ...((c.values ?? []).map(asStr))]));
+                    const deps = current.deps ?? {};
+                    const allowed = (pv: string): string[] => deps[parentName]?.[pv]?.[childName] ?? [];
+                    const setAllowed = (pv: string, cv: string, on: boolean) => {
+                      const cur = allowed(pv);
+                      const nextVals = on ? Array.from(new Set([...cur, cv])) : cur.filter((x) => x !== cv);
+                      const next = { ...deps, [parentName]: { ...(deps[parentName] ?? {}), [pv]: { ...((deps[parentName] ?? {})[pv] ?? {}), [childName]: nextVals } } };
+                      patchCurrent({ deps: next });
+                    };
+                    const def = (v: string): string[] | null => {
+                      const n = Number(v);
+                      if (n === 101) return ["1", "2", "3", "4", "5"];
+                      if (n >= 102 && n <= 106) return ["1", "2", "3", "4"];
+                      if (n === 107 || n === 108) return ["1", "2", "3"];
+                      if ((n >= 222 && n <= 226) || n === 228) return ["2", "3", "4"];
+                      if (n === 227) return ["2", "3"];
+                      if (n >= 322 && n <= 328) return ["2", "3"];
+                      if (n >= 401 && n < 500) return ["2", "3"];
+                      if (n === 502) return ["1", "2", "3"];
+                      return null;
+                    };
+                    const fill = () => {
+                      const pd = { ...(deps[parentName] ?? {}) };
+                      for (const pv of pvals) { const d = def(pv); if (d) pd[pv] = { ...(pd[pv] ?? {}), [childName]: d }; }
+                      patchCurrent({ deps: { ...deps, [parentName]: pd } });
+                    };
+                    return (
+                      <details data-panel="option-deps" open style={{ borderTop: "1px solid #dfe8e2", paddingTop: 6 }}>
+                        <summary style={{ cursor: "pointer", fontWeight: "bold" }}>🔗 Связи опций: {p.title} → {c.title}</summary>
+                        <div style={{ color: "#5a6b62", margin: "4px 0" }}>
+                          Какие обработки (1–5) допустимы для каждой горловины. 0 — не отмечать: на сайт не пойдёт.
+                        </div>
+                        <button onClick={fill} style={{ fontSize: 11.5 }}>Заполнить по матрице</button>
+                        <div style={{ maxHeight: 300, overflow: "auto", marginTop: 4 }}>
+                          <table data-deps-table style={{ borderCollapse: "collapse", fontSize: 11 }}>
+                            <thead><tr><th style={{ padding: "2px 6px", textAlign: "left" }}>{p.name}</th>{cvals.map((cv) => <th key={cv} style={{ padding: "2px 6px" }}>{cv}</th>)}</tr></thead>
+                            <tbody>
+                              {pvals.map((pv) => (
+                                <tr key={pv}>
+                                  <td style={{ padding: "2px 6px", fontWeight: "bold" }}>{pv}</td>
+                                  {cvals.map((cv) => (
+                                    <td key={cv} style={{ padding: "2px 6px", textAlign: "center" }}>
+                                      <input type="checkbox" data-dep={pv + ":" + cv} checked={allowed(pv).includes(cv)} onChange={(e) => setAllowed(pv, cv, e.target.checked)} />
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                    );
+                  })()}
                   {modeOf(current) === "constructor" && ELEMENT_ROLES.map((r) => {
                     const all = constructions.filter((c) => c.kind === r.kind);
                     if (all.length === 0) return null;

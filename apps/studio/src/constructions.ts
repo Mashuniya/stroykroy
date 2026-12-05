@@ -16,6 +16,8 @@ export interface SavedConstruction extends ChainConstruction {
   /** Раздел и категория каталога. */
   section?: string;      // «Женская одежда» / «Мужская одежда» / «Детская одежда»
   category?: string;     // «Свитшоты», «Платья»…
+  /** Швейное или вязаное изделие: разделяет каталог и запрещает вязание по швейной выкройке. */
+  craft?: "sew" | "knit";
   /** Для основы: какие элементы пользователь может выбрать на сайте (вид → id построений-элементов). Пусто — любые подходящие. */
   allowed?: Record<string, string[]>;
   /** Для основы: вид → true, если вариант «без этого элемента» на сайте запрещён (рукав обязателен). */
@@ -28,6 +30,8 @@ export interface SavedConstruction extends ChainConstruction {
   sketch?: Sketch;
   /** Какие значения опций можно дать покупателю: опция → отмеченные значения. Пусто — все доступные. */
   shownValues?: Record<string, number[]>;
+  /** Связи опций: родитель → значение → зависимая опция → допустимые значения. */
+  deps?: Record<string, Record<string, Record<string, string[]>>>;
 }
 
 /** Точка на рисунке в пикселях самого рисунка. */
@@ -80,6 +84,15 @@ export const MODES: { id: "ready" | "constructor"; title: string; hint: string }
 export const modeOf = (c: { mode?: "constructor" | "ready" }): "constructor" | "ready" => c.mode ?? "constructor";
 export const SECTIONS = ["Женская одежда", "Мужская одежда", "Детская одежда"];
 export const CATEGORY_HINTS = ["Платья", "Жакеты", "Юбки", "Свитшоты", "Брюки", "Пальто", "Блузки", "Топы"];
+
+/** Швейное или вязаное изделие. Явное поле главное; для старых построений угадываем по названию. */
+export function craftOf(c: { craft?: "sew" | "knit"; name?: string }): "sew" | "knit" {
+  if (c.craft === "knit" || c.craft === "sew") return c.craft;
+  const n = (c.name ?? "").toLowerCase();
+  return /(вязальн|манишк|свитер|джемпер|кардиган|пуловер|шапк|шарф|варежк|носк|вязан)/.test(n)
+    ? "knit"
+    : "sew";
+}
 
 /** По имени файла Leko угадываем, что это: WSL… — рукав, WSC…/COLLAR — воротник; остальное — основа. */
 export function guessKind(fileName: string): ElementKind {
@@ -173,5 +186,5 @@ export function saveSelectedId(id: string): void {
 }
 
 export function createConstruction(name: string, script: string): SavedConstruction {
-  return { id: newId(), name, script };
+  return { id: newId(), name, script, craft: "sew" };
 }
