@@ -953,6 +953,23 @@ export default function App() {
     const o8 = chain.own.inputs.find((i) => i.name === "opt_8" && i.option);
     if (o8 && (o8.value === 0 || (o8.value >= 11 && o8.value <= 13))) setInputValue("opt_8", 1, currentId);
   }, [chain]);
+  // Связи опций: если зависимая опция приняла недопустимое для родителя значение — сбрасываем
+  // на первое разрешённое (как на сайте), чтобы пользователь не получил ошибку.
+  useEffect(() => {
+    const deps = current.deps as Record<string, Record<string, Record<string, string[]>>> | undefined;
+    if (!deps) return;
+    const own = chain.own.inputs;
+    const byName = new Map(own.filter((i) => i.option).map((i) => [i.name, i]));
+    for (const [parentName, byVal] of Object.entries(deps)) {
+      const p = byName.get(parentName);
+      if (!p) continue;
+      for (const [childName, allowed] of Object.entries(byVal[String(p.value)] ?? {})) {
+        const c = byName.get(childName);
+        if (!c || !allowed.length) continue;
+        if (!allowed.includes(String(c.value))) setInputValue(childName, Number(allowed[0]), currentId);
+      }
+    }
+  }, [chain, current.deps]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
   // Пол и возраст берутся из построения: gender = 1 (женщины) / 2 (мужчины) / не задан или 0 (унисекс — можно выбрать и женскую, и мужскую таблицу); age = 1 — ребёнок, age = 2 — взрослый (не задан — взрослый).
   // От них зависит, какая таблица типовых фигур доступна: женщины — ОСТ, мужчины — ГОСТ 17521-72, мальчики/девочки — ГОСТ 17917/17916.
