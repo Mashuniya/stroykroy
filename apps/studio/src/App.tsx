@@ -952,6 +952,12 @@ export default function App() {
     if (fs && fs.value !== 0) setInputValue("facing_s", 0, currentId);
     const o8 = chain.own.inputs.find((i) => i.name === "opt_8" && i.option);
     if (o8 && (o8.value === 0 || (o8.value >= 11 && o8.value <= 13))) setInputValue("opt_8", 1, currentId);
+    // par_81 — «Форма выреза проймы» (par_401 — Strap halter, не трогаем)
+    const o81 = chain.own.inputs.find((i) => i.name === "opt_81" && i.option);
+    if (o81 && o81.values && o81.values.length) {
+      const first = Number(Array.isArray(o81.values[0]) ? o81.values[0][0] : o81.values[0]);
+      if (o81.value !== first) setInputValue("opt_81", first, currentId);
+    }
   }, [chain]);
   // Связи опций: если зависимая опция приняла недопустимое для родителя значение — сбрасываем
   // на первое разрешённое (как на сайте), чтобы пользователь не получил ошибку.
