@@ -194,7 +194,9 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
       // элемент этого вида уже выбран вручную (например, другая манжета) — связь не добавляет второй
       if (c.kind && c.kind !== "base" && elements.some((e) => e.c.kind === c.kind)) continue;
       if (c.kind && base.suppressed?.includes(c.kind)) continue; // покупатель выбрал «без рукава» — связь без условия рукав не возвращает
-      const v = vals[base.id]?.[l.option] ?? declared[l.option];
+      // значение опции смотрим у владельца связи (у рукава «низ рукава» = манжета/окантовка),
+      // потом у основы, потом уже объявленные опции
+      const v = vals[owner.id]?.[l.option] ?? vals[base.id]?.[l.option] ?? declared[l.option];
       if (!l.option || linkOn(l, v)) { runElement(c, KIND_TITLES[c.kind ?? "other"] ?? "Элемент"); processLinks(c, depth + 1); }
     }
   };
