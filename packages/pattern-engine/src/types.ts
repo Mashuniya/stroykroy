@@ -5,12 +5,14 @@
  * Источник: https://studfile.net/preview/8697497/page:4/
  */
 export interface Measurements {
+  rz1: number;  // Рост
   rz7: number;  // Высота линии талии
   rz9: number;  // Высота коленной точки
   rz12: number; // Высота подъягодичной складки
   rz13: number; // Обхват шеи
   rz14: number; // Обхват груди первой
   rz15: number; // Обхват груди второй
+  rz16: number; // Обхват груди (полный) — размерный признак
   rz18: number; // Обхват талии
   rz19: number; // Обхват бёдер
   rz34: number; // Расст. от шейной точки до линии Огр.I спереди
@@ -27,7 +29,7 @@ export interface Measurements {
 }
 
 export const DEFAULT_MEASUREMENTS_W_164_96_104: Measurements = {
-  rz7: 103.2, rz9: 45.4, rz12: 73.6, rz13: 37.0, rz14: 91.8, rz15: 100.8,
+  rz1: 164.0, rz16: 96.0, rz7: 103.2, rz9: 45.4, rz12: 73.6, rz13: 37.0, rz14: 91.8, rz15: 100.8,
   rz18: 76.0, rz19: 104.0, rz34: 25.2, rz35: 35.5, rz36: 52.9, rz38: 31.6, rz39: 17.9,
   rz40: 40.3, rz44: 87.3, rz45: 34.6, rz46: 20.4, rz47: 36.6, rz57: 11.0,
 };

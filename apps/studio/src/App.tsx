@@ -912,6 +912,8 @@ export default function App() {
   const [openOpt, setOpenOpt] = useState<string | null>(null); // какая опция раскрыта в полоске справа
   // показывать все значения опции (из документа .rb) или только отмеченные «покупателю»
   const [showAllOpts, setShowAllOpts] = useState<Record<string, boolean>>({});
+  // какая связь опций настраивается: обработка горловины или линия горловины спинки
+  const [depChild, setDepChild] = useState<"facing_t" | "opt_6">("facing_t");
   function setInputValue(name: string, v: number, id: string = currentId) {
     setInputVals((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: v } }));
   }
@@ -2964,12 +2966,12 @@ export default function App() {
                   )}
                   {modeOf(current) === "constructor" && (() => {
                     const opts = optionGroups.flatMap((g) => g.inputs.filter((x) => x.option).map((x) => ({ name: x.name, title: x.title ?? x.name, values: x.values })));
-                    const parentName = "opt_5", childName = "facing_t";
+                    const parentName = "opt_5", childName = depChild;
                     const p = opts.find((o) => o.name === parentName), c = opts.find((o) => o.name === childName);
                     if (!p || !c) return null;
                     const asStr = (v: unknown) => String(Array.isArray(v) ? v[0] : v);
                     const pvals = Array.from(new Set((p.values ?? []).map(asStr)));
-                    const cvals = Array.from(new Set(["1", "2", "3", "4", "5", "0", ...((c.values ?? []).map(asStr))]));
+                    const cvals = depChild === "facing_t" ? Array.from(new Set(["1", "2", "3", "4", "5", "0", ...((c.values ?? []).map(asStr))])) : Array.from(new Set((c.values ?? []).map(asStr)));
                     const deps = current.deps ?? {};
                     const allowed = (pv: string): string[] => deps[parentName]?.[pv]?.[childName] ?? [];
                     const setAllowed = (pv: string, cv: string, on: boolean) => {
@@ -2978,7 +2980,40 @@ export default function App() {
                       const next = { ...deps, [parentName]: { ...(deps[parentName] ?? {}), [pv]: { ...((deps[parentName] ?? {})[pv] ?? {}), [childName]: nextVals } } };
                       patchCurrent({ deps: next });
                     };
+                    const ALLOWED_P6: Record<string, string[]> = {
+                      "101": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
+                      "102": ["102","118","408","409"],
+                      "103": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
+                      "104": ["103","118","322","323","324","325","326","327","328","408","409"],
+                      "105": ["118","322","323","324","325","326","327","328","408","409"],
+                      "106": ["118","322","323","324","325","326","327","328","408"],
+                      "107": ["118","322","323","324","325","326","327","328"],
+                      "108": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
+                      "222": ["101","102","103","118","323","324","325","326","327","328"],
+                      "223": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "224": ["103","118","322","323","324","325","326","327","328"],
+                      "225": ["118","322","323","324","325","326","327","328"],
+                      "226": ["118","322","323","324","325","326","327","328"],
+                      "227": ["118","322","323","324","325","326","327","328"],
+                      "228": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "322": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "323": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "324": ["103","118","322","323","324","325","326","327","328"],
+                      "325": ["118","322","323","324","325","326","327","328"],
+                      "326": ["118","322","323","324","325","326","327","328"],
+                      "327": ["118","322","323","324","325","326","327","328"],
+                      "328": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "330": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "331": ["101","102","103","118","322","323","324","325","326","327","328"],
+                      "401": ["118","323","324","325","326","327","328","401","402","403","408","409"],
+                      "402": ["118","323","324","325","326","327","328","401","402","403","408","409"],
+                      "403": ["118","323","324","325","326","327","328","401","402","403","408","409"],
+                      "404": ["118","323","324","325","326","327","328","401","402","403","408","409"],
+                      "502": ["322","323","324","325","326","327","328","502"],
+                      "601": ["118","322","323","324","325","326","327","328","408"],
+                    };
                     const def = (v: string): string[] | null => {
+                      if (depChild === "opt_6") return ALLOWED_P6[v] ?? null;
                       const n = Number(v);
                       if (n === 101) return ["1", "2", "3", "4", "5"];
                       if (n >= 102 && n <= 106) return ["1", "2", "3", "4"];
@@ -2993,13 +3028,22 @@ export default function App() {
                     const fill = () => {
                       const pd = { ...(deps[parentName] ?? {}) };
                       for (const pv of pvals) { const d = def(pv); if (d) pd[pv] = { ...(pd[pv] ?? {}), [childName]: d }; }
-                      patchCurrent({ deps: { ...deps, [parentName]: pd } });
+                      const next: Record<string, unknown> = { ...deps, [parentName]: pd };
+                      if (depChild === "opt_6") {
+                        // стойка (facing_t = 5) сочетается только с opt_6 = 101
+                        next.facing_t = { ...((deps as unknown as Record<string, unknown>).facing_t ?? {}), "5": { opt_6: ["101"] } };
+                      }
+                      patchCurrent({ deps: next as typeof deps });
                     };
                     return (
                       <details data-panel="option-deps" open style={{ borderTop: "1px solid #dfe8e2", paddingTop: 6 }}>
-                        <summary style={{ cursor: "pointer", fontWeight: "bold" }}>🔗 Связи опций: {p.title} → {c.title}</summary>
+                        <summary style={{ cursor: "pointer", fontWeight: "bold" }}>🔗 Связи опций: {p.title} → {depChild === "opt_6" ? "Линия горловины спинки" : "Обработка горловины"}</summary>
+                        <div style={{ display: "flex", gap: 6, margin: "4px 0" }}>
+                          <button data-dep-child="facing_t" onClick={() => setDepChild("facing_t")} style={{ fontSize: 11, fontWeight: depChild === "facing_t" ? "bold" : "normal" }}>Обработка горловины</button>
+                          <button data-dep-child="opt_6" onClick={() => setDepChild("opt_6")} style={{ fontSize: 11, fontWeight: depChild === "opt_6" ? "bold" : "normal" }}>Линия горловины спинки</button>
+                        </div>
                         <div style={{ color: "#5a6b62", margin: "4px 0" }}>
-                          Какие обработки (1–5) допустимы для каждой горловины. 0 — не отмечать: на сайт не пойдёт.
+                          {depChild === "opt_6" ? "Какие линии горловины спинки допустимы при выбранной линии переда (исключения par_6 уже учтены)." : "Какие обработки (1–5) допустимы для каждой горловины. 0 — не отмечать: на сайт не пойдёт."}
                         </div>
                         <button onClick={fill} style={{ fontSize: 11.5 }}>Заполнить по матрице</button>
                         <div style={{ maxHeight: 300, overflow: "auto", marginTop: 4 }}>

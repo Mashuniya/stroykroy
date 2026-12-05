@@ -6,6 +6,8 @@ import type { Measurements, Eases } from "./types.js";
  * Номер — это номер размерного признака по размерным стандартам (в формулах методики — Т13, Т40 и т.д.).
  */
 export const MEASUREMENT_INFO: Record<keyof Measurements, { number: number; name: string }> = {
+  rz1: { number: 1, name: "Рост" },
+  rz16: { number: 16, name: "Обхват груди" },
   rz7: { number: 7, name: "Высота линии талии" },
   rz9: { number: 9, name: "Высота коленной точки" },
   rz12: { number: 12, name: "Высота подъягодичной складки" },

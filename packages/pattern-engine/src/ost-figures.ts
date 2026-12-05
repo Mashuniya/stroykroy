@@ -109,6 +109,7 @@ function build(): StandardFigure[] {
           v[k] = a + db * i + (dh * (h - 152)) / 6;
         });
         const m: Measurements = {
+          rz1: h, rz16: b.busts[i],
           rz7: r1(v[7]), rz9: r1(v[9]), rz12: r1(v[12]),
           rz13: r1(2 * v[13]), rz14: r1(2 * v[14]), rz15: r1(2 * v[15]),
           rz18: r1(2 * v[18]), rz19: r1(2 * v[19]),
