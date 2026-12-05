@@ -128,7 +128,10 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
     declaredMeta.set(i.name, { title: i.title, values: i.values });
   }
   const runElement = (c: SavedConstruction, role: string) => {
-    const own = { ...measurementInputs(M, S), ...(vals[c.id] ?? {}) };
+    // значения, которые пользователь задал именно этому элементу (длина/тип/низ рукава):
+    // основа объявляет те же опции, и её значения не должны их перекрывать
+    const elVals = vals[c.id] ?? {};
+    const own = { ...measurementInputs(M, S), ...elVals };
     let result = leko.runLekoScript(c.script, M, P, own, exports, S);
     // Общие опции передаём элементу, но только если это тот же параметр: у основы и элемента
     // бывают одноимённые опции с разными значениями (opt_5 — вырез горловины у основы и у воротника)
@@ -138,6 +141,7 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
     for (const i of result.inputs) meta.set(i.name, { option: !!i.option, title: i.title, values: i.values });
     const shared: Record<string, number> = {};
     for (const [k, v] of Object.entries(declared)) {
+      if (k in elVals) continue; // пользователь задал значение элементу — не перекрываем основой
       const e = meta.get(k);
       if (!e) { shared[k] = v; continue; } // у элемента нет такого входа — общая опция
       if (!e.option) continue; // собственный служебный вход элемента — не перекрываем
