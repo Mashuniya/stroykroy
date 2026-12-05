@@ -1293,6 +1293,11 @@ export default function App() {
     // иначе в панели появляется вторая «Линия горловины переда» с голым числом (222).
     const baseNames = new Set<string>(g[0].inputs.map((i) => i.name));
     for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(i.name) && i.name !== "seam_allowance");
+    // и внутри каждой группы одинаковые имена оставляем один раз (опция может прийти из разных частей)
+    for (const x of g) {
+      const names = new Set<string>();
+      x.inputs = x.inputs.filter((i) => { if (names.has(i.name)) return false; names.add(i.name); return true; });
+    }
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
   // «Материал» (основной / рибана) относится к деталям обработки: показываем, для чего он сейчас —
