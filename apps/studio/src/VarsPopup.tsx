@@ -23,13 +23,16 @@ function show(v: unknown): { kind: string; text: string } {
 /**
  * «Просмотр значений переменных» (как в Леко): всё, что считается в строках построения. Клик по строке открывает код с расчётом.
  */
-export function VarsPopup({ vars, lines, rubyOf, onPick, onClose }: {
+export function VarsPopup({ vars, lines, rubyOf, onPick, onClose, onSetRange }: {
   vars: Record<string, unknown>; lines: Record<string, number>;
   rubyOf: (name: string) => { where: string; text: string } | null;
   onPick: (name: string) => void; onClose: () => void;
+  /** Записать новый min/max прибавки в текст построения; false — строку не нашли. */
+  onSetRange?: (easeKey: string, which: "min" | "max", value: number) => boolean;
 }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"все" | "число" | "точка" | "линия">("все");
+  const [saved, setSaved] = useState<string | null>(null);
   // «Прибавки» рядом с переменными: покупательские прибавки ease_* и их диапазоны ease_*_min…_max.
   // Диапазон берём из тех же переменных, что считает .rb, поэтому при правке скрипта он виден сразу.
   const [tab, setTab] = useState<"переменные" | "прибавки">("переменные");
@@ -89,19 +92,37 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose }: {
             const rmin = rubyOf(`${e.k}_min`);
             const rmax = rubyOf(`${e.k}_max`);
             const where = rmin?.where ?? rubyOf(e.k)?.where;
+            const commit = (which: "min" | "max", raw: string) => {
+              if (!onSetRange) return;
+              const v = Number(raw.replace(",", "."));
+              if (!Number.isFinite(v)) return;
+              const ok = onSetRange(e.k, which, v);
+              setSaved(ok ? `${e.k}_${which}` : null);
+              if (ok) setTimeout(() => setSaved(null), 1500);
+            };
             return (
-              <div key={e.k} onClick={() => onPick(rmin ? `${e.k}_min` : e.k)} title="Клик — открыть в коде строку с диапазоном"
-                style={{ display: "grid", gridTemplateColumns: "1fr 70px 120px", gap: 8, padding: "3px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1", alignItems: "center" }}
-                onMouseEnter={(ev) => { ev.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(ev) => { ev.currentTarget.style.background = ""; }}>
-                <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(e.k)}>
-                  {e.k.replace(/^ease_/, "").replace(/_/g, " ")}
+              <div key={e.k} style={{ display: "grid", gridTemplateColumns: "1fr 60px 96px 96px 14px", gap: 6, padding: "3px 8px", borderBottom: "1px solid #f0f4f1", alignItems: "center" }}>
+                <span onClick={() => onPick(rmin ? `${e.k}_min` : e.k)} title={where ? `Открыть в коде: ${where}` : undefined}
+                  style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}>
+                  <span style={{ textDecoration: "underline dotted" }}>{e.k.replace(/^ease_/, "").replace(/_/g, " ")}</span>
                   {where && <span style={{ color: "#8a9a92", fontSize: 10.5 }}> · {where.replace(/^.*\//, "")}</span>}
-                  {(rmin || rmax) && <div style={{ color: "#8a9a92", fontSize: 10.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {rmin ? `${rmin.text.trim()}` : "…"}  /  {rmax ? `${rmax.text.trim()}` : "…"}
+                  {(rmin || rmax) && <div style={{ color: "#9aa8a1", fontSize: 10.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {rmin ? rmin.text.trim() : "…"}  /  {rmax ? rmax.text.trim() : "…"}
                   </div>}
                 </span>
                 <span style={{ color: "#0b5d8a", whiteSpace: "nowrap" }}>{e.value}</span>
-                <span style={{ color: e.range ? "#2f6f4f" : "#b08050", whiteSpace: "nowrap" }} title="Диапазон: ease_*_min…ease_*_max">{e.range ?? "диапазон не задан"}</span>
+                {(["min", "max"] as const).map((which) => {
+                  const cur = vars[`${e.k}_${which}`];
+                  const shownVal = typeof cur === "number" ? String(Math.round(cur * 1000) / 1000) : "";
+                  return (
+                    <input key={which} type="number" step="0.1" defaultValue={shownVal}
+                      title={`${e.k}_${which}: впиши значение и нажми Enter (пишется в текст построения)`}
+                      onKeyDown={(ev) => { if (ev.key === "Enter") { commit(which, (ev.target as HTMLInputElement).value); (ev.target as HTMLInputElement).blur(); } }}
+                      onBlur={(ev) => commit(which, ev.target.value)}
+                      style={{ width: "100%", fontFamily: "monospace", fontSize: 11.5, padding: "1px 3px", border: "1px solid #cfe0d6", borderRadius: 3, color: "#0b5d8a" }} />
+                  );
+                })}
+                <span style={{ color: "#2f6f4f", fontSize: 11 }}>{saved === `${e.k}_min` || saved === `${e.k}_max` ? "✓" : ""}</span>
               </div>
             );
           })}

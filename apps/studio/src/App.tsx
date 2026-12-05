@@ -718,6 +718,27 @@ export default function App() {
   function setScript(next: string) {
     setConstructions((prev) => prev.map((c) => (c.id === currentId ? { ...c, script: next } : c)));
   }
+  /**
+   * Правка диапазона прибавки (ease_x_min / ease_x_max) прямо из окна «Переменные».
+   * Меняем правую часть присваивания в тексте построения (JS-скрипт) и в исходнике (.rb),
+   * чтобы значение не откатилось при повторном чтении из папки. false — такой строки нет.
+   */
+  function setEaseRange(easeKey: string, which: "min" | "max", value: number): boolean {
+    const key = `${easeKey}_${which}`;
+    const test = new RegExp(`(^|[\\s;])${key}\\s*=`, "m");
+    const hit = (txt?: string) => !!txt && test.test(txt);
+    const replaceAll = (txt: string) => txt.replace(new RegExp(`(${key}\\s*=\\s*)([^;\\n]+)`, "g"), (_m, p1: string) => `${p1}${value}`);
+    // проверяем синхронно: setConstructions может выполниться уже после возврата
+    if (!hit(current.script) && !hit(current.source)) return false;
+    setConstructions((prev) => prev.map((c) => {
+      if (c.id !== currentId) return c;
+      const nextScript = hit(c.script) ? replaceAll(c.script) : c.script;
+      const nextSource = hit(c.source) ? replaceAll(c.source!) : c.source;
+      if (nextScript === c.script && nextSource === c.source) return c;
+      return { ...c, script: nextScript, source: nextSource };
+    }));
+    return true;
+  }
   function insertOperator(op: OperatorDoc) {
     const varName = op.varBase ? freeVarName(op.varBase, script, op.varSuffix ?? "") : "";
     const line = op.template(varName);
@@ -3367,6 +3388,7 @@ export default function App() {
         {tip && !rulerOn && <div style={{ position: "fixed", left: tip.x + 14, top: tip.y + 16, zIndex: 70, pointerEvents: "none", background: "rgba(30,45,38,.92)", color: "#fff", fontSize: 12, padding: "3px 7px", borderRadius: 4, whiteSpace: "pre" }}>{tip.text}</div>}
         {varsOpen && (
           <VarsPopup vars={scriptResult.переменные as Record<string, unknown>} lines={scriptResult.строки} rubyOf={rubyOfVar}
+            onSetRange={setEaseRange}
             onPick={(name) => { ctrlRef.current = false; setVarsOpen(false); jumpToVar(name); }} onClose={() => setVarsOpen(false)} />
         )}
         {zoomPick && (() => {
