@@ -198,6 +198,10 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
 export function runChain(list: SavedConstruction[], current: SavedConstruction, M: Measurements, P: Eases, valsIn: Record<string, Record<string, number>>, S?: RunSettings): Chain {
   const baseForShare = (current.kind ?? "base") === "base" ? current : findBaseFor(list, current);
   const vals = baseForShare ? shareOptions(list, baseForShare, current.id, valsIn) : valsIn;
+  // рукав и обработка проймы несовместимы: при выбранном рукаве обработка проймы = 0
+  if (baseForShare && (current.kind ?? "base") === "base" && baseForShare.attached?.sleeve) {
+    vals[current.id] = { ...(vals[current.id] ?? {}), facing_s: 0 };
+  }
   if ((current.kind ?? "base") === "base") {
     const { own, exports, elements } = runBaseWithElements(list, current, M, P, vals, S);
     let pieces = own.pieces;

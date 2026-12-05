@@ -943,6 +943,16 @@ export default function App() {
   }
   // Изделие собирается из элементов: основа + рукав + воротник… Основа отдаёт export_*, элементы принимают import_* (chain.ts)
   const chain = useMemo(() => runChain(constructions, current, M, P, effVals, runSettings), [constructions, current, M, P, effVals, runSettings]);
+  // Несовместимые опции: с рукавом обработка проймы не нужна — сбрасываем её на 0,
+  // а opt_8 («рукав или пройма») переводим в длину рукава. Иначе пользователь нажмёт всё подряд и получит ошибку.
+  useEffect(() => {
+    const el = chain.elements.find((e) => e.c.kind === "sleeve" || /рукав/i.test(e.role));
+    if (!el) return;
+    const fs = chain.own.inputs.find((i) => i.name === "facing_s" && i.option);
+    if (fs && fs.value !== 0) setInputValue("facing_s", 0, currentId);
+    const o8 = chain.own.inputs.find((i) => i.name === "opt_8" && i.option);
+    if (o8 && (o8.value === 0 || (o8.value >= 11 && o8.value <= 13))) setInputValue("opt_8", 1, currentId);
+  }, [chain]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
   // Пол и возраст берутся из построения: gender = 1 (женщины) / 2 (мужчины) / не задан или 0 (унисекс — можно выбрать и женскую, и мужскую таблицу); age = 1 — ребёнок, age = 2 — взрослый (не задан — взрослый).
   // От них зависит, какая таблица типовых фигур доступна: женщины — ОСТ, мужчины — ГОСТ 17521-72, мальчики/девочки — ГОСТ 17917/17916.
