@@ -1295,10 +1295,18 @@ export default function App() {
     const normName = (n: string) => n.replace(/^(opt|par)_/, "");
     const baseNames = new Set<string>(g[0].inputs.map((i) => normName(i.name)));
     for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(normName(i.name)) && i.name !== "seam_allowance");
-    // и внутри каждой группы одинаковые имена оставляем один раз (опция может прийти из разных частей)
+    // Одинаковые опции (по имени без opt_/par_ и по подписи) оставляем один раз на всё изделие:
+    // у воротника своя «Линия горловины переда» — это тот же выбор, дублировать его не нужно.
+    const seenOpt = new Set<string>();
     for (const x of g) {
-      const names = new Set<string>();
-      x.inputs = x.inputs.filter((i) => { if (names.has(i.name)) return false; names.add(i.name); return true; });
+      x.inputs = x.inputs.filter((i) => {
+        const key = normName(i.name) + "|" + (i.title ?? "");
+        const byTitle = i.title ? "t|" + i.title : "";
+        if (seenOpt.has(key) || (byTitle && seenOpt.has(byTitle))) return false;
+        seenOpt.add(key);
+        if (byTitle) seenOpt.add(byTitle);
+        return true;
+      });
     }
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
