@@ -976,6 +976,18 @@ export default function App() {
       }
     }
   }, [chain, current.deps]);
+  // «Покупателю» для задней горловины ставим автоматически по связям с выбранной передней:
+  // выбрала 222 — у opt_6 отмечаются ровно разрешённые связи задние.
+  useEffect(() => {
+    const deps = current.deps as Record<string, Record<string, Record<string, string[]>>> | undefined;
+    const p = chain.own.inputs.find((i) => i.name === "opt_5" && i.option);
+    const allowed = deps?.opt_5?.[String(p?.value)]?.opt_6;
+    if (!allowed || !allowed.length) return;
+    const want = allowed.map(Number).sort((a, b) => a - b);
+    const cur = current.shownValues?.opt_6;
+    if (cur && cur.length === want.length && want.every((v) => cur.includes(v))) return;
+    patchCurrent({ shownValues: { ...(current.shownValues ?? {}), opt_6: want } });
+  }, [chain, current.deps, current.id, current.shownValues]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
   // Пол и возраст берутся из построения: gender = 1 (женщины) / 2 (мужчины) / не задан или 0 (унисекс — можно выбрать и женскую, и мужскую таблицу); age = 1 — ребёнок, age = 2 — взрослый (не задан — взрослый).
   // От них зависит, какая таблица типовых фигур доступна: женщины — ОСТ, мужчины — ГОСТ 17521-72, мальчики/девочки — ГОСТ 17917/17916.
