@@ -97,7 +97,9 @@ function shareOptions(list: SavedConstruction[], base: SavedConstruction, curren
   const shared: Record<string, number> = {};
   for (const id of order) for (const [k, v] of Object.entries(vals[id] ?? {})) if (!(k in shared)) shared[k] = v;
   const out: Record<string, Record<string, number>> = { ...vals };
-  for (const id of ids) out[id] = { ...shared };
+  // общие опции раздаём как умолчание, но явно заданные значения построения не затираем
+  // (иначе значения рукава перекрывались значениями основы ещё до запуска)
+  for (const id of ids) out[id] = { ...shared, ...(vals[id] ?? {}) };
   return out;
 }
 
