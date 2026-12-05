@@ -902,6 +902,8 @@ export default function App() {
     return out;
   }, [inputVals, constructions, seamEff]);
   const [openOpt, setOpenOpt] = useState<string | null>(null); // какая опция раскрыта в полоске справа
+  // показывать все значения опции (из документа .rb) или только отмеченные «покупателю»
+  const [showAllOpts, setShowAllOpts] = useState<Record<string, boolean>>({});
   function setInputValue(name: string, v: number, id: string = currentId) {
     setInputVals((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: v } }));
   }
@@ -3462,17 +3464,28 @@ export default function App() {
                           </label>
                         );
                       })()}
-                      <div style={{ margin: "2px 0 6px" }}>
+                      <div style={{ margin: "2px 0 6px", display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <button data-shown-reset onClick={() => resetShownValues(gid, o.name)}
                           title="Вернуть галочки к умолчанию: у горловин — только 101, у остальных опций — все значения"
                           style={{ fontSize: 10.5, color: "#5a6b62", background: "#fff", border: "1px solid #d5e0d9", borderRadius: 4, padding: "1px 8px", cursor: "pointer" }}>
                           ↺ Сбросить галочки
                         </button>
+                        <button data-show-all onClick={() => setShowAllOpts((p) => ({ ...p, [okey]: !p[okey] }))}
+                          title="Показать/скрыть значения, которых нет в текущем построении (полный набор из .rb). По умолчанию — только отмеченные «покупателю»."
+                          style={{ fontSize: 10.5, color: "#5a6b62", background: "#fff", border: "1px solid #d5e0d9", borderRadius: 4, padding: "1px 8px", cursor: "pointer" }}>
+                          {showAllOpts[okey] ? "Только отмеченные" : "Показать все значения"}
+                        </button>
                       </div>
                       {o.hidden && <div style={{ fontSize: 10.5, color: "#8a6d1f", marginBottom: 4 }}>🔒 служебная опция модели — покупателю не показывается в любом случае</div>}
                       {o.values && (o.name === "opt_5" || o.name === "opt_6" || o.name === "opt_31") ? (
                         <NeckThumbs which={o.name === "opt_5" ? "front" : o.name === "opt_6" ? "back" : "hem"} current={o.value}
-                          vals={o.values.map((v) => (typeof v === "number" ? v : v[0]))}
+                          vals={(() => {
+                            const allVals = (o.values ?? []).map((v) => (typeof v === "number" ? v : v[0]));
+                            const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
+                            const shown = sv && sv.length ? sv : (o.name === "opt_5" || o.name === "opt_6") ? [101] : allVals;
+                            const visible = showAllOpts[okey] ? allVals : shown;
+                            return Array.from(new Set([...visible, o.value])).sort((a, b) => a - b);
+                          })()}
                           labelOf={(n) => { const f = o.values?.find((v) => (typeof v === "number" ? v : v[0]) === n); return f === undefined || typeof f === "number" ? String(n) : f[1]; }}
                           depKey={JSON.stringify([effVals, current, runSettings, M, P])}
                           piecesFor={(n) => {
