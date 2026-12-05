@@ -952,6 +952,12 @@ export default function App() {
     if (fs && fs.value !== 0) setInputValue("facing_s", 0, currentId);
     const o8 = chain.own.inputs.find((i) => i.name === "opt_8" && i.option);
     if (o8 && (o8.value === 0 || (o8.value >= 11 && o8.value <= 13))) setInputValue("opt_8", 1, currentId);
+    // «Форма выреза проймы» (opt_22) с рукавом не нужна — на «обычную» (первое значение)
+    const o22 = chain.own.inputs.find((i) => i.name === "opt_22" && i.option);
+    if (o22 && o22.values && o22.values.length) {
+      const first = Number(Array.isArray(o22.values[0]) ? o22.values[0][0] : o22.values[0]);
+      if (o22.value !== first) setInputValue("opt_22", first, currentId);
+    }
   }, [chain]);
   // Связи опций: если зависимая опция приняла недопустимое для родителя значение — сбрасываем
   // на первое разрешённое (как на сайте), чтобы пользователь не получил ошибку.
