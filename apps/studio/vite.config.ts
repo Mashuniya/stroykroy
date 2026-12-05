@@ -152,6 +152,14 @@ function watchFolder(): Plugin {
 // Tauri ожидает фиксированный порт и строгий clientPort — стандартная конфигурация.
 export default defineConfig({
   plugins: [react(), watchFolder()],
+  // движок берём из исходников, иначе Vite держит старую предсобранную сборку пакета
+  // и правки в chain.ts (связи опций/элементов) не доходят до мастерской
+  resolve: {
+    alias: {
+      "@stroykroy/pattern-engine": path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../packages/pattern-engine/src/index.ts"),
+    },
+  },
+  optimizeDeps: { exclude: ["@stroykroy/pattern-engine"] },
   server: {
     port: 1420,
     strictPort: true,
