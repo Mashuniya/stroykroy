@@ -1288,11 +1288,11 @@ export default function App() {
       return true;
     });
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
-    // опции общие для всего изделия: одна и та же показывается один раз — в группе элемента, который её тоже объявляет
-    // (например, «Ткань» у манжеты и окантовки), а не отдельно среди настроек основы
-    const seen = new Set<string>(["seam_allowance"]); // припуск на швы — в выпадающем списке над чертежом, не среди опций
-    for (const x of g.slice(1)) { x.inputs = x.inputs.filter((i) => !seen.has(i.name)); x.inputs.forEach((i) => seen.add(i.name)); }
-    g[0].inputs = g[0].inputs.filter((i) => !seen.has(i.name));
+    // Опции общие для всего изделия: показываем один раз — в группе основы (у неё есть подписи значений,
+    // например «Линия горловины переда: круглая, по шее»). У элементов те же имена — это дубли: скрываем,
+    // иначе в панели появляется вторая «Линия горловины переда» с голым числом (222).
+    const baseNames = new Set<string>(g[0].inputs.map((i) => i.name));
+    for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(i.name) && i.name !== "seam_allowance");
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
   // «Материал» (основной / рибана) относится к деталям обработки: показываем, для чего он сейчас —
