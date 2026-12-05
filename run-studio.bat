@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 rem Мастерская одним двойным щелчком: обновления из git, закрытие старой копии, сборка движка, запуск, браузер.
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
