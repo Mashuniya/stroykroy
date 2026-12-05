@@ -30,6 +30,18 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose }: {
 }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"все" | "число" | "точка" | "линия">("все");
+  // «Прибавки» рядом с переменными: покупательские прибавки ease_* и их диапазоны ease_*_min…_max.
+  // Диапазон берём из тех же переменных, что считает .rb, поэтому при правке скрипта он виден сразу.
+  const [tab, setTab] = useState<"переменные" | "прибавки">("переменные");
+  const eases = useMemo(() => Object.keys(vars)
+    .filter((k) => /^ease_/.test(k) && !/_(min|max)$/.test(k))
+    .map((k) => {
+      const min = vars[`${k}_min`];
+      const max = vars[`${k}_max`];
+      const fmt = (v: unknown) => (typeof v === "number" ? n2(v) : typeof v === "string" ? v : undefined);
+      return { k, value: show(vars[k]).text, range: fmt(min) !== undefined && fmt(max) !== undefined ? `${fmt(min)}…${fmt(max)}` : undefined };
+    })
+    .sort((a, b) => a.k.localeCompare(b.k, "ru")), [vars]);
   // порядок как в .rb: по файлу, затем по номеру строки; переменные без файла — в конце
   const rows = useMemo(() => Object.keys(vars).filter((k) => lines[k] !== undefined)
     .map((k) => ({ k, ...show(vars[k]), ruby: rubyOf(k) }))
@@ -49,25 +61,42 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose }: {
     <div data-vars-popup style={{ position: "fixed", right: 16, top: 90, width: 640, maxWidth: "calc(100vw - 32px)", maxHeight: "70vh", display: "flex", flexDirection: "column", zIndex: 60, background: "#fff", border: "1px solid #8fa89a", borderRadius: 6, boxShadow: "0 8px 28px rgba(0,0,0,.3)" }}>
       <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "6px 8px", borderBottom: "1px solid #dfe8e2", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13, color: "#2f6f4f" }}>Значения переменных</b>
+        <button onClick={() => setTab("переменные")} style={{ fontSize: 12, fontWeight: tab === "переменные" ? "bold" : "normal", background: tab === "переменные" ? "#e3efe8" : undefined }}>Переменные</button>
+        <button onClick={() => setTab("прибавки")} style={{ fontSize: 12, fontWeight: tab === "прибавки" ? "bold" : "normal", background: tab === "прибавки" ? "#e3efe8" : undefined }}>Прибавки</button>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="поиск: имя, значение, строка" style={{ flex: 1, minWidth: 140, fontSize: 12 }} />
         {(["все", "число", "точка", "линия"] as const).map((x) => (
           <button key={x} onClick={() => setKind(x)} style={{ fontSize: 11.5, fontWeight: kind === x ? "bold" : "normal", background: kind === x ? "#e3efe8" : undefined }}>{x}</button>
         ))}
         <button onClick={onClose} title="Закрыть (Esc)" style={{ fontSize: 12 }}>✕</button>
       </div>
-      <div style={{ fontSize: 11, color: "#6b7d73", padding: "3px 8px" }}>Клик по строке — откроется код с расчётом. Показано {shown.length} из {rows.length}.</div>
-      <div style={{ overflowY: "auto", fontFamily: "monospace", fontSize: 12 }}>
-        {shown.map((r) => (
-          <div key={r.k} onClick={() => onPick(r.k)} title={r.ruby ? `${r.ruby.where}\n${r.ruby.text}` : undefined}
-            style={{ display: "grid", gridTemplateColumns: "130px 190px 1fr", gap: 8, padding: "2px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1" }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(e) => { e.currentTarget.style.background = ""; }}>
-            <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(r.k) !== r.k ? `в движке: ${r.k}` : undefined}>{rbName(r.k)}</span>
-            <span style={{ color: r.kind === "число" ? "#0b5d8a" : "#2f6f4f", whiteSpace: "nowrap" }}>{r.text}</span>
-            <span style={{ color: r.ruby ? "#8a9a92" : "#b08050", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.ruby ? `${r.ruby.where.replace(/^.*\//, "")}: ${r.ruby.text.trim()}` : "нет в тексте — задаётся снаружи"}</span>
-          </div>
-        ))}
-        {shown.length === 0 && <div style={{ padding: 10, color: "#8a9a92" }}>Ничего не найдено.</div>}
-      </div>
+      <div style={{ fontSize: 11, color: "#6b7d73", padding: "3px 8px" }}>{tab === "переменные" ? <>Клик по строке — откроется код с расчётом. Показано {shown.length} из {rows.length}.</> : <>Прибавки покупателя (ease_*): текущее значение и диапазон из .rb — правь диапазон в скрипте, он обновится здесь.</>}</div>
+      {tab === "переменные" ? (
+        <div style={{ overflowY: "auto", fontFamily: "monospace", fontSize: 12 }}>
+          {shown.map((r) => (
+            <div key={r.k} onClick={() => onPick(r.k)} title={r.ruby ? `${r.ruby.where}\n${r.ruby.text}` : undefined}
+              style={{ display: "grid", gridTemplateColumns: "130px 190px 1fr", gap: 8, padding: "2px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1" }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(e) => { e.currentTarget.style.background = ""; }}>
+              <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(r.k) !== r.k ? `в движке: ${r.k}` : undefined}>{rbName(r.k)}</span>
+              <span style={{ color: r.kind === "число" ? "#0b5d8a" : "#2f6f4f", whiteSpace: "nowrap" }}>{r.text}</span>
+              <span style={{ color: r.ruby ? "#8a9a92" : "#b08050", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.ruby ? `${r.ruby.where.replace(/^.*\//, "")}: ${r.ruby.text.trim()}` : "нет в тексте — задаётся снаружи"}</span>
+            </div>
+          ))}
+          {shown.length === 0 && <div style={{ padding: 10, color: "#8a9a92" }}>Ничего не найдено.</div>}
+        </div>
+      ) : (
+        <div style={{ overflowY: "auto", fontFamily: "monospace", fontSize: 12 }}>
+          {eases.filter((e) => !q.trim() || e.k.toLowerCase().includes(q.trim().toLowerCase())).map((e) => (
+            <div key={e.k} onClick={() => onPick(e.k)} title="Клик — открыть расчёт в коде"
+              style={{ display: "grid", gridTemplateColumns: "1fr 90px 150px", gap: 8, padding: "3px 8px", cursor: "pointer", borderBottom: "1px solid #f0f4f1" }}
+              onMouseEnter={(ev) => { ev.currentTarget.style.background = "#eef6f1"; }} onMouseLeave={(ev) => { ev.currentTarget.style.background = ""; }}>
+              <span style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={rbName(e.k)}>{e.k.replace(/^ease_/, "").replace(/_/g, " ")}</span>
+              <span style={{ color: "#0b5d8a", whiteSpace: "nowrap" }}>{e.value}</span>
+              <span style={{ color: e.range ? "#2f6f4f" : "#b08050", whiteSpace: "nowrap" }} title="Диапазон: ease_*_min…ease_*_max">{e.range ?? "диапазон не задан"}</span>
+            </div>
+          ))}
+          {eases.length === 0 && <div style={{ padding: 10, color: "#8a9a92" }}>В этом построении нет прибавок ease_*.</div>}
+        </div>
+      )}
     </div>
   );
 }
