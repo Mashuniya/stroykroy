@@ -71,8 +71,13 @@ export function linksOf(list: SavedConstruction[], base: SavedConstruction): Ele
     return cuff ? [{ id: "auto-cuff", option: "facing_s", values: [1, 2], element: cuff.id }] : [];
   }
   if ((base.kind ?? "base") !== "base") return []; // у элементов связей по умолчанию нет
+  const out: ElementLink[] = [];
   const cuff = list.find((c) => c.kind === "cuff");
-  return cuff ? [{ id: "auto-cuff", option: "facing_s", values: [1, 2], element: cuff.id }] : [];
+  if (cuff) out.push({ id: "auto-cuff", option: "facing_s", values: [1, 2], element: cuff.id });
+  // Воротник/стойка VRT..: включается, когда выбрана обработка горловины — обтачка (2), окантовка (3/4), стойка (5)
+  const collar = list.find((c) => c.kind === "collar");
+  if (collar) out.push({ id: "auto-collar", option: "facing_t", values: [2, 3, 4, 5], element: collar.id });
+  return out;
 }
 /** Все элементы, подключаемые связями, включая вложенные (манжета рукава и т. п.). */
 export function linkedIds(list: SavedConstruction[], root: SavedConstruction, seen: Set<string> = new Set([root.id])): string[] {
