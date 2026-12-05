@@ -77,6 +77,8 @@
   // Значение без подписи («109») показываем как «вариант 109», а не голым числом или пустой строкой
   function valueLabel(v) {
     var lb = v.label === undefined || v.label === null ? '' : String(v.label).trim();
+    // «V, шаг 2» -> «V»: покупателю не нужен технический номер ступени
+    lb = lb.replace(/,\s*шаг\s*\d+/i, '').trim();
     if (!lb || lb === String(v.value)) return 'вариант ' + v.value;
     return lb;
   }

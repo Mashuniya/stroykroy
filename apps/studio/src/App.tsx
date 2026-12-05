@@ -3513,7 +3513,7 @@ export default function App() {
               ...items.map(({ o, gid }) => { const okey = gid + ":" + o.name; return { o, okey, gid }; }).map(({ o, okey, gid }) => {
               const label = (v: number | [number, string]) => (typeof v === "number" ? String(v) : `${v[0]} — ${v[1]}`);
               const cur = o.values?.find((v) => (typeof v === "number" ? v : v[0]) === o.value);
-              const curText = cur !== undefined ? (typeof cur === "number" ? String(cur) : cur[1]) : String(o.value);
+              const curText = (cur !== undefined ? (typeof cur === "number" ? String(cur) : cur[1]) : String(o.value)).replace(/,\s*шаг\s*\d+/i, "");
               const open = openOpt === okey;
               return (
                 <div key={okey} style={{ marginBottom: 4, border: "1px solid #d5e0d9", borderRadius: 5, background: open ? "#f1f7f3" : "#fafcfb" }}>
