@@ -85,11 +85,13 @@ export const modeOf = (c: { mode?: "constructor" | "ready" }): "constructor" | "
 export const SECTIONS = ["Женская одежда", "Мужская одежда", "Детская одежда"];
 export const CATEGORY_HINTS = ["Платья", "Жакеты", "Юбки", "Свитшоты", "Брюки", "Пальто", "Блузки", "Топы"];
 
-/** Швейное или вязаное изделие. Явное поле главное; для старых построений угадываем по названию. */
+/** Швейное (включая кроеный трикотаж) или машинное вязание. Явное поле главное. */
 export function craftOf(c: { craft?: "sew" | "knit"; name?: string }): "sew" | "knit" {
   if (c.craft === "knit" || c.craft === "sew") return c.craft;
   const n = (c.name ?? "").toLowerCase();
-  return /(вязальн|манишк|свитер|джемпер|кардиган|пуловер|шапк|шарф|варежк|носк|вязан)/.test(n)
+  // Только явные признаки машинного вязания. «Свитер», «джемпер», «кардиган» —
+  // это может быть кроеный трикотаж, поэтому по ним НЕ угадываем.
+  return /(вязальн|манишк|вязан|(^|[^a-zа-я])reg\d|(^|[^a-zа-я])pdk\d)/i.test(n)
     ? "knit"
     : "sew";
 }
@@ -186,5 +188,5 @@ export function saveSelectedId(id: string): void {
 }
 
 export function createConstruction(name: string, script: string): SavedConstruction {
-  return { id: newId(), name, script, craft: "sew" };
+  return { id: newId(), name, script };
 }

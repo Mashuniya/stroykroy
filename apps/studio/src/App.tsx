@@ -629,6 +629,14 @@ export default function App() {
     return saved.length > 0 ? saved[0].id : constructions[0].id;
   });
   const current = constructions.find((c) => c.id === currentId) ?? constructions[0];
+
+  // При входе в «Каталог»/«Модели» показываем тип текущего изделия,
+  // чтобы вязаная манишка не открывалась на вкладке «Швейные».
+  useEffect(() => {
+    if (!current) return;
+    if (tab === "catalog") setCatalogCraft(craftOf(current));
+    if (tab === "models") setModelsCraft(craftOf(current));
+  }, [tab, current?.id, current?.craft]);
   // значения прибавок ease_* и припусков (hem…), которые задал пользователь, — отдельно для каждого построения
   const [easeV, setEaseV] = useState<Record<string, Record<string, number>>>({});
   const [allowV, setAllowV] = useState<Record<string, Record<string, number>>>({});
@@ -1168,7 +1176,6 @@ export default function App() {
           photos: modelPhotos,
         },
         sketch: base.sketch ?? null,
-        deps: base.deps ?? null,
         shownValues: shownAll(base),
         defaults: {
           figure: o.figureId || null,
@@ -2723,10 +2730,10 @@ export default function App() {
               <KnittingTab pieces={scriptResult.pieces} title={current.name} constructionId={currentId} script={script} />
             ) : (
               <div data-kn-sew-block style={{ margin: "12px 0", padding: "12px 14px", border: "1px solid #e0c27a", background: "#fff8e6", borderRadius: 6, fontSize: 13, lineHeight: 1.5 }}>
-                <b>Это швейная выкройка — вязание по ней недоступно.</b>
+                <b>Это швейная или трикотажная выкройка — машинное вязание по ней недоступно.</b>
                 <div style={{ marginTop: 4 }}>
-                  Чтобы открыть вкладку «Вязание», переключите тип изделия на <b>«Вязаное»</b> в блоке
-                  «В каталоге» на вкладке «Скрипт».
+                  Чтобы открыть вкладку «Вязание», переключите тип изделия на <b>«Вязаное на машине»</b> вверху
+                  вкладки «Скрипт».
                 </div>
               </div>
             )}
@@ -2774,7 +2781,7 @@ export default function App() {
                     cursor: "pointer",
                   }}
                 >
-                  {k === "sew" ? "Швейное" : "Вязаное"}
+                  {k === "sew" ? "Швейное / трикотаж" : "Вязаное на машине"}
                 </button>
               ))}
               <span style={{ color: "#7a8a82", fontSize: 11 }}>меняет каталог и доступ к вкладке «Вязание»</span>
@@ -2880,8 +2887,8 @@ export default function App() {
                   {catalogLocked && <div data-note="catalog-locked" style={{ background: "#eef5f0", border: "1px solid #c7d6cd", borderRadius: 4, padding: "3px 6px", color: "#3d5a49" }}>Эти настройки заданы в файле каталог.txt — здесь только просмотр. Менять их нужно там. Фото, видимые опции и схему связей можно менять здесь.</div>}
                   <label>Каталог
                     <select data-meta="craft" value={craftOf(current)} onChange={(e) => patchCurrent({ craft: e.target.value as "sew" | "knit" })} style={{ width: "100%", fontSize: 12 }}>
-                      <option value="sew">Швейное</option>
-                      <option value="knit">Вязаное</option>
+                      <option value="sew">Швейное (включая трикотаж)</option>
+                      <option value="knit">Вязаное на машине</option>
                     </select>
                   </label>
                   <label>Тип изделия
@@ -2965,7 +2972,7 @@ export default function App() {
                     </div>
                   )}
                   {modeOf(current) === "constructor" && (() => {
-                    const opts = linkOptionsOf(current);
+                    const opts = optionGroups.flatMap((g) => g.inputs.filter((x) => x.option).map((x) => ({ name: x.name, title: x.title ?? x.name, values: x.values })));
                     const parentName = "opt_5", childName = "facing_t";
                     const p = opts.find((o) => o.name === parentName), c = opts.find((o) => o.name === childName);
                     if (!p || !c) return null;
@@ -3482,7 +3489,7 @@ export default function App() {
                           vals={(() => {
                             const allVals = (o.values ?? []).map((v) => (typeof v === "number" ? v : v[0]));
                             const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
-                            const shown = sv && sv.length ? sv : (o.name === "opt_5" || o.name === "opt_6") ? [101] : allVals;
+                            const shown = sv && sv.length && sv.length < allVals.length ? sv : (o.name === "opt_5" || o.name === "opt_6") ? [101] : allVals;
                             const visible = showAllOpts[okey] ? allVals : shown;
                             return Array.from(new Set([...visible, o.value])).sort((a, b) => a - b);
                           })()}
