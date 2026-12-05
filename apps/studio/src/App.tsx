@@ -1291,8 +1291,10 @@ export default function App() {
     // Опции общие для всего изделия: показываем один раз — в группе основы (у неё есть подписи значений,
     // например «Линия горловины переда: круглая, по шее»). У элементов те же имена — это дубли: скрываем,
     // иначе в панели появляется вторая «Линия горловины переда» с голым числом (222).
-    const baseNames = new Set<string>(g[0].inputs.map((i) => i.name));
-    for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(i.name) && i.name !== "seam_allowance");
+    // имя опции сравниваем без префикса: движок может отдать par_5, а основа объявляет opt_5 — это одна и та же опция
+    const normName = (n: string) => n.replace(/^(opt|par)_/, "");
+    const baseNames = new Set<string>(g[0].inputs.map((i) => normName(i.name)));
+    for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(normName(i.name)) && i.name !== "seam_allowance");
     // и внутри каждой группы одинаковые имена оставляем один раз (опция может прийти из разных частей)
     for (const x of g) {
       const names = new Set<string>();
