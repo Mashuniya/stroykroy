@@ -96,6 +96,8 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose, onSetRange }: 
               if (!onSetRange) return;
               const v = Number(raw.replace(",", "."));
               if (!Number.isFinite(v)) return;
+              const cur = vars[`${e.k}_${which}`];
+              if (typeof cur === "number" && Math.abs(cur - v) < 1e-9) return; // не меняли — не трогаем модель
               const ok = onSetRange(e.k, which, v);
               setSaved(ok ? `${e.k}_${which}` : null);
               if (ok) setTimeout(() => setSaved(null), 1500);
