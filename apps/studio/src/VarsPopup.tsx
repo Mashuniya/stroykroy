@@ -27,8 +27,8 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose, onSetRange }: 
   vars: Record<string, unknown>; lines: Record<string, number>;
   rubyOf: (name: string) => { where: string; text: string } | null;
   onPick: (name: string) => void; onClose: () => void;
-  /** Записать новый min/max прибавки в текст построения; false — строку не нашли. */
-  onSetRange?: (easeKey: string, which: "min" | "max", value: number) => boolean;
+  /** Записать новую правую часть диапазона прибавки (выражение из .rb) в текст построения; false — строку не нашли. */
+  onSetRange?: (easeKey: string, which: "min" | "max", rhs: string) => boolean;
 }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"все" | "число" | "точка" | "линия">("все");
@@ -92,18 +92,28 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose, onSetRange }: 
             const rmin = rubyOf(`${e.k}_min`);
             const rmax = rubyOf(`${e.k}_max`);
             const where = rmin?.where ?? rubyOf(e.k)?.where;
-            const commit = (which: "min" | "max", raw: string) => {
+            // Диапазон — не фиксированное число, а выражение от мерок (P.PK_31_33 - 3, длина участка * 1.2).
+            // Поэтому правим только хвост «± число», а база (зависимость от мерок) остаётся как в .rb.
+            const rhsOf = (which: "min" | "max") => {
+              const r = rubyOf(`${e.k}_${which}`);
+              if (!r) return "";
+              const eq = r.text.lastIndexOf("=");
+              return (eq >= 0 ? r.text.slice(eq + 1) : r.text).replace(/;\s*$/, "").trim();
+            };
+            const split = (which: "min" | "max"): { base: string; offset: number } | null => {
+              const m = rhsOf(which).match(/^(.*?)\s*([+-])\s*(\d+(?:[.,]\d+)?)\s*$/);
+              if (!m || !m[1].trim()) return null;
+              return { base: m[1].trim(), offset: Number((m[2] === "-" ? "-" : "") + m[3].replace(",", ".")) };
+            };
+            const commit = (which: "min" | "max", rhs: string) => {
               if (!onSetRange) return;
-              const v = Number(raw.replace(",", "."));
-              if (!Number.isFinite(v)) return;
-              const cur = vars[`${e.k}_${which}`];
-              if (typeof cur === "number" && Math.abs(cur - v) < 1e-9) return; // не меняли — не трогаем модель
-              const ok = onSetRange(e.k, which, v);
+              if (!rhs || rhs.replace(/\s+/g, "") === rhsOf(which).replace(/\s+/g, "")) return; // не меняли
+              const ok = onSetRange(e.k, which, rhs);
               setSaved(ok ? `${e.k}_${which}` : null);
               if (ok) setTimeout(() => setSaved(null), 1500);
             };
             return (
-              <div key={e.k} style={{ display: "grid", gridTemplateColumns: "1fr 60px 96px 96px 14px", gap: 6, padding: "3px 8px", borderBottom: "1px solid #f0f4f1", alignItems: "center" }}>
+              <div key={e.k} style={{ display: "grid", gridTemplateColumns: "1fr 60px 120px 120px 14px", gap: 6, padding: "3px 8px", borderBottom: "1px solid #f0f4f1", alignItems: "center" }}>
                 <span onClick={() => onPick(rmin ? `${e.k}_min` : e.k)} title={where ? `Открыть в коде: ${where}` : undefined}
                   style={{ color: "#1f2d28", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer" }}>
                   <span style={{ textDecoration: "underline dotted" }}>{e.k.replace(/^ease_/, "").replace(/_/g, " ")}</span>
@@ -114,14 +124,34 @@ export function VarsPopup({ vars, lines, rubyOf, onPick, onClose, onSetRange }: 
                 </span>
                 <span style={{ color: "#0b5d8a", whiteSpace: "nowrap" }}>{e.value}</span>
                 {(["min", "max"] as const).map((which) => {
-                  const cur = vars[`${e.k}_${which}`];
-                  const shownVal = typeof cur === "number" ? String(Math.round(cur * 1000) / 1000) : "";
+                  const part = split(which);
+                  const rhs = rhsOf(which);
+                  if (part) {
+                    return (
+                      <span key={which} title={`${rhs}   (правится только число в конце, база остаётся)`} style={{ display: "flex", alignItems: "center", gap: 2, overflow: "hidden" }}>
+                        <input type="number" step="0.1" defaultValue={String(Math.round(part.offset * 1000) / 1000)}
+                          onKeyDown={(ev) => {
+                            if (ev.key !== "Enter") return;
+                            const v = Number((ev.target as HTMLInputElement).value.replace(",", "."));
+                            if (!Number.isFinite(v)) return;
+                            commit(which, `${part.base} ${v < 0 ? "-" : "+"} ${Math.abs(v)}`);
+                            (ev.target as HTMLInputElement).blur();
+                          }}
+                          onBlur={(ev) => {
+                            const v = Number(ev.target.value.replace(",", "."));
+                            if (!Number.isFinite(v) || Math.abs(v - part.offset) < 1e-9) return;
+                            commit(which, `${part.base} ${v < 0 ? "-" : "+"} ${Math.abs(v)}`);
+                          }}
+                          style={{ width: 58, fontFamily: "monospace", fontSize: 11.5, padding: "1px 3px", border: "1px solid #cfe0d6", borderRadius: 3, color: "#0b5d8a" }} />
+                      </span>
+                    );
+                  }
+                  // нет хвоста «± число» — диапазон задан выражением, только показать и открыть в коде
                   return (
-                    <input key={which} type="number" step="0.1" defaultValue={shownVal}
-                      title={`${e.k}_${which}: впиши значение и нажми Enter (пишется в текст построения)`}
-                      onKeyDown={(ev) => { if (ev.key === "Enter") { commit(which, (ev.target as HTMLInputElement).value); (ev.target as HTMLInputElement).blur(); } }}
-                      onBlur={(ev) => commit(which, ev.target.value)}
-                      style={{ width: "100%", fontFamily: "monospace", fontSize: 11.5, padding: "1px 3px", border: "1px solid #cfe0d6", borderRadius: 3, color: "#0b5d8a" }} />
+                    <span key={which} onClick={() => onPick(`${e.k}_${which}`)} title={`${rhs || "нет в тексте"} — диапазон задан выражением, правьте в коде`}
+                      style={{ color: "#8a9a92", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", fontSize: 11 }}>
+                      {rhs ? rhs.slice(0, 18) + (rhs.length > 18 ? "…" : "") : "—"}
+                    </span>
                   );
                 })}
                 <span style={{ color: "#2f6f4f", fontSize: 11 }}>{saved === `${e.k}_min` || saved === `${e.k}_max` ? "✓" : ""}</span>

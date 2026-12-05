@@ -723,11 +723,11 @@ export default function App() {
    * Меняем правую часть присваивания в тексте построения (JS-скрипт) и в исходнике (.rb),
    * чтобы значение не откатилось при повторном чтении из папки. false — такой строки нет.
    */
-  function setEaseRange(easeKey: string, which: "min" | "max", value: number): boolean {
+  function setEaseRange(easeKey: string, which: "min" | "max", rhs: string): boolean {
     const key = `${easeKey}_${which}`;
     const test = new RegExp(`(^|[\\s;])${key}\\s*=`, "m");
     const hit = (txt?: string) => !!txt && test.test(txt);
-    const replaceAll = (txt: string) => txt.replace(new RegExp(`(${key}\\s*=\\s*)([^;\\n]+)`, "g"), (_m, p1: string) => `${p1}${value}`);
+    const replaceAll = (txt: string) => txt.replace(new RegExp(`(${key}\\s*=\\s*)([^;\\n]+)`, "g"), (_m, p1: string) => `${p1}${rhs}`);
     // проверяем синхронно: setConstructions может выполниться уже после возврата
     if (!hit(current.script) && !hit(current.source)) return false;
     setConstructions((prev) => prev.map((c) => {
