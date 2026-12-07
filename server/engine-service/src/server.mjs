@@ -40,7 +40,7 @@ const cache = new Map(); // id → { mtime, model }
 const THUMBS_DIR = process.env.SK_THUMBS_DIR ?? "/var/lib/stroykroy/thumbs";
 function thumbsPath(modelId, option, piece, part) {
   const safe = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_");
-  return path.join(THUMBS_DIR, `${safe(modelId)}__${safe(option)}__${safe(piece)}__${safe(part)}__v4.json`);
+  return path.join(THUMBS_DIR, `${safe(modelId)}__${safe(option)}__${safe(piece)}__${safe(part)}__v5.json`);
 }
 function loadModel(id) {
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id) || id.includes("..")) return null;

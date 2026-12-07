@@ -707,13 +707,21 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   const cw = (win.x1 - win.x0) * k, ch = (win.y1 - win.y0) * k;
   const ox = Math.max(0, (S - cw) / 2), oy = Math.max(0, (S - ch) / 2);
   const path = (pts, dx, dy) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(dx + (p.x - win.x0) * k).toFixed(1)} ${(dy + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
+  // Общая рамка всех вариантов: по ней сайт накладывает линию горловины на скетч
+  // (viewBox = рамка детали, поэтому картинка ложится на силуэт один в один).
+  const gb = (() => {
+    const pts = lists.flat();
+    return { x0: Math.min(...pts.map((q) => q.x)), y0: Math.min(...pts.map((q) => q.y)), x1: Math.max(...pts.map((q) => q.x)), y1: Math.max(...pts.map((q) => q.y)) };
+  })();
   const drawn = items.map((it, idx) => {
     if (!it.ok) return { value: it.value, label: it.label, ok: false, svg: "" };
     const clip = `v${idx}`;
     if (!two) {
       const p = piece === "back" ? it.back : it.front;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-      return { value: it.value, label: it.label, ok: true, svg };
+      // Наложение на скетч: контур детали, обрезанный окном горловины/низа, в координатах детали
+      const svgPiece = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${gb.x0} ${gb.y0} ${gb.x1 - gb.x0} ${gb.y1 - gb.y0}" preserveAspectRatio="none"><clipPath id="${clip}w"><rect x="${win.x0}" y="${win.y0}" width="${win.x1 - win.x0}" height="${win.y1 - win.y0}"/></clipPath><path d="${path(p, 0, 0)}" clip-path="url(#${clip}w)" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, bbox: gb };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`

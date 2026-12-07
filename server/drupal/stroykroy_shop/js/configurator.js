@@ -360,15 +360,47 @@
     });
     return layers;
   }
+  // -------- выбранная горловина (или низ) на скетче: движок отдаёт контур детали в её координатах,
+  // а мы растягиваем его на силуэт скетча (альфа-рамку картинки) и рисуем поверх основы
+  var alphaBoxCache = {};
+  function alphaBoxOf(src, im, w, h) {
+    if (alphaBoxCache[src]) return alphaBoxCache[src];
+    try {
+      var cw = 300, ch = Math.max(1, Math.round(300 * im.naturalHeight / im.naturalWidth));
+      var c = document.createElement("canvas"); c.width = cw; c.height = ch;
+      var x = c.getContext("2d"); x.drawImage(im, 0, 0, cw, ch);
+      var d = x.getImageData(0, 0, cw, ch).data;
+      var mnX = cw, mnY = ch, mxX = -1, mxY = -1;
+      for (var yy = 0; yy < ch; yy++) for (var xx = 0; xx < cw; xx++) {
+        if (d[(yy * cw + xx) * 4 + 3] > 8) { if (xx < mnX) mnX = xx; if (xx > mxX) mxX = xx; if (yy < mnY) mnY = yy; if (yy > mxY) mxY = yy; }
+      }
+      if (mxX < 0) { alphaBoxCache[src] = null; return null; }
+      var box = { x0: mnX / cw * w, y0: mnY / ch * h, w: (mxX - mnX + 1) / cw * w, h: (mxY - mnY + 1) / ch * h };
+      alphaBoxCache[src] = box; return box;
+    } catch (e) { alphaBoxCache[src] = null; return null; }
+  }
+  // какой контур рисовать поверх скетча для текущего вида и значения опции
+  function neckOverlay(view) {
+    var b = cfg.sketch; if (!b) return null;
+    var name = (view === "back" ? (b.back && b.back.variantOption) : b.variantOption) || (view === "back" ? "opt_6" : "opt_5");
+    if (!VARIANT_OPTIONS[name]) return null;
+    var c = variantCache[String(cfg.model || "") + "|" + name];
+    if (!c || !c.pieces) return null;
+    var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
+    var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
+    var svg = c.pieces[String(val)];
+    return svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null;
+  }
   var sketchCache = {}; // view → { sig, url }
   function renderSketch(view, done) {
     var sk = baseView(view);
     var layers = sketchLayers(view);
     if (!layers) { sketchCache[view] = null; return done(null); }
     var patch = sk.patch || null;
-    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
+    var neck = neckOverlay(view);
+    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neck || '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
-    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(layers.map(function (l) { return l.src; }));
+    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neck ? [neck] : []).concat(layers.map(function (l) { return l.src; }));
     var left = todo.length;
     todo.forEach(function (u) {
       loadImg(u, function () {
@@ -396,6 +428,15 @@
         }
         layers.filter(function (l) { return l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         draw(sk.src, W, H, null);
+        // выбранная горловина/низ: контур детали растягиваем на силуэт скетча
+        if (neck) {
+          var box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
+          var nim = sketchImgs[neck] && sketchImgs[neck].img;
+          if (box && nim && nim.naturalWidth) {
+            ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+            ctx.drawImage(nim, box.x0, box.y0, box.w, box.h);
+          }
+        }
         if (patch) draw(patch.src, patch.w || W, patch.h || H, null);
         layers.filter(function (l) { return !l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         var url = null;
@@ -1046,7 +1087,7 @@
       if (!o) return;
       if (picOpt[name] && Object.keys(picOpt[name]).length) return;
       var key = String(cfg.model || "") + "|" + name;
-      if (variantCache[key]) { picOpt[name] = variantCache[key]; return; }
+      if (variantCache[key]) { picOpt[name] = variantCache[key].pics; return; }
       if (variantBusy[key]) return;
       variantBusy[key] = true;
       var v = VARIANT_OPTIONS[name];
@@ -1057,16 +1098,19 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         variantBusy[key] = false;
         if (!j || !j.ok) return;
-        var pics = {};
+        var pics = {}, pieces = {};
         (j.items || []).forEach(function (it) {
           if (!it || it.ok === false || !it.svg) return;
           var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
           pics[String(it.value)] = { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(String(it.svg)), label: label };
+          // контур детали (обрезан окном горловины/низа) — накладываем на скетч
+          if (it.svgPiece) pieces[String(it.value)] = String(it.svgPiece);
         });
         if (!Object.keys(pics).length) return;
-        variantCache[key] = pics;
+        variantCache[key] = { pics: pics, pieces: pieces };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
+        if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины
       }).catch(function () { variantBusy[key] = false; });
     });
 
