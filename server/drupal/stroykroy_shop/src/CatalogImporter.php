@@ -115,6 +115,14 @@ class CatalogImporter {
       $sketch = $this->saveSketch("$cid-base", $p['sketch'] ?? NULL);
       if ($sketch) {
         $sketch['anchors'] = $this->cleanPoints($p['sketch']['anchors'] ?? []);
+        // калибровка наложения горловины/низа: прямоугольник на рисунке, куда сайт кладёт область выреза
+        if (!empty($p['sketch']['calib']) && is_array($p['sketch']['calib'])) {
+          $c = $p['sketch']['calib'];
+          $sketch['calib'] = [
+            "x" => (float) ($c["x"] ?? 0), "y" => (float) ($c["y"] ?? 0),
+            "w" => (float) ($c["w"] ?? 0), "h" => (float) ($c["h"] ?? 0),
+          ];
+        }
         // варианты рисунка основы по значениям опции (горловина, форма низа): без них сайт
         // показывает только текстовый список, а покупателю нужны картинки
         $this->attachVariants($sketch, "$cid-base", (array) ($p['sketch'] ?? []));
@@ -122,6 +130,13 @@ class CatalogImporter {
         $back = $this->saveSketch("$cid-base-back", $p['sketch']['back'] ?? NULL);
         if ($back) {
           $back['anchors'] = $this->cleanPoints($p['sketch']['back']['anchors'] ?? []);
+          if (!empty($p['sketch']['back']['calib']) && is_array($p['sketch']['back']['calib'])) {
+            $cb = $p['sketch']['back']['calib'];
+            $back['calib'] = [
+              "x" => (float) ($cb["x"] ?? 0), "y" => (float) ($cb["y"] ?? 0),
+              "w" => (float) ($cb["w"] ?? 0), "h" => (float) ($cb["h"] ?? 0),
+            ];
+          }
           $this->attachVariants($back, "$cid-base-back", (array) ($p['sketch']['back'] ?? []));
           $sketch['back'] = $back;
         }
