@@ -432,16 +432,16 @@
         if (neck) {
           var nim = sketchImgs[neck.url] && sketchImgs[neck.url].img;
           var box = null, cal = sk.anchors && sk.anchors.neck;
-          if (cal && cal.length === 3 && cal[0] && cal[1] && cal[2] && neck.bbox) {
-            // Калибровка из мастерской: 3 точки на рисунке — левый бок, правый бок (середина высоты) и центр горловины
-            var bb = neck.bbox, L = cal[0], R = cal[1], T = cal[2];
-            var sH = Math.abs(R.x - L.x) / Math.max(1e-6, bb.x1 - bb.x0);
-            var sV = Math.abs(L.y - T.y) / Math.max(1e-6, (bb.y0 + bb.y1) / 2 - bb.y0);
-            var sc = (sH + sV) / 2;
-            if (sc > 0) {
+          if (cal && cal.length >= 2 && cal[0] && cal[1] && neck.bbox) {
+            // Калибровка из мастерской: две точки — левый и правый край изделия на одной высоте.
+            // По расстоянию между ними считаем масштаб; верх берём по верхней точке силуэта (плечи).
+            var bb = neck.bbox, L = cal[0], R = cal[1];
+            var sc = Math.abs(R.x - L.x) / Math.max(1e-6, bb.x1 - bb.x0);
+            var ab = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
+            if (sc > 0 && ab) {
               box = {
                 x0: (L.x + R.x) / 2 - (bb.x1 - bb.x0) / 2 * sc,
-                y0: T.y,
+                y0: ab.y0,
                 w: (bb.x1 - bb.x0) * sc,
                 h: (bb.y1 - bb.y0) * sc
               };
