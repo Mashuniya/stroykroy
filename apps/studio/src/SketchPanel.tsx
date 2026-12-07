@@ -228,6 +228,13 @@ function CalibEditor({ src, w, h, cal, band, title, onChange }: { src: string; w
           onChange={(e) => setW(w * Number(e.target.value) / 100)} style={{ flex: 1, minWidth: 80 }} title="крупно: 10…400%" />
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+        <span>высота:</span>
+        <button style={btn} onClick={() => onChange({ ...box, h: Math.max(4, box.h - 1) })} title="ниже на 1 px">−</button>
+        <input type="number" value={box.h} style={{ width: 64 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, h: Math.max(4, Math.round(v)) }); }} />
+        <button style={btn} onClick={() => onChange({ ...box, h: box.h + 1 })} title="выше на 1 px">+</button>
+        <span style={{ color: "#5a6b62" }}>сжать/растянуть по вертикали</span>
+      </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
         <span>сдвиг:</span>
         <button style={btn} onClick={() => nudge(-1, 0)}>←</button>
         <button style={btn} onClick={() => nudge(1, 0)}>→</button>
