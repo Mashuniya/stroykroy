@@ -749,7 +749,11 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
         x1: Math.max(...neck.map((q) => q.x)), y1: Math.max(...neck.map((q) => q.y))
       } : null;
       const svgNeck = neck && nb ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${nb.x0} ${nb.y0} ${Math.max(0.5, nb.x1 - nb.x0)} ${Math.max(0.5, nb.y1 - nb.y0)}" preserveAspectRatio="none"><path d="${neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ")}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
-      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, bbox: gb };
+      const neckPts = neck && nb ? neck.map((q) => [
+        Number(((q.x - nb.x0) / Math.max(1e-6, nb.x1 - nb.x0)).toFixed(4)),
+        Number(((q.y - nb.y0) / Math.max(1e-6, nb.y1 - nb.y0)).toFixed(4))
+      ]) : null;
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, bbox: gb };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`

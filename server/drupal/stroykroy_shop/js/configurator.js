@@ -395,6 +395,7 @@
       url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg),
       bandUrl: band ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band) : null,
       neckUrl: neck ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(neck) : null,
+      neckPts: c.neckPts && c.neckPts[String(val)] ? c.neckPts[String(val)] : null,
       bbox: c.bbox
     } : null;
   }
@@ -455,8 +456,19 @@
             }
           }
           if (!box) box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
-          if (box && nim && nim.naturalWidth) {
-            ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+          ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+          if (useCalib && box && neck.neckPts && neck.neckPts.length > 1) {
+            // Линию выреза рисуем сами: толщина и цвет — как у рисунка (иначе растянутый SVG жирнее/зелёный)
+            ctx.beginPath();
+            neck.neckPts.forEach(function (q, i) {
+              var X = box.x0 + q[0] * box.w, Y = box.y0 + q[1] * box.h;
+              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+            });
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 1;
+            ctx.lineJoin = "round";
+            ctx.stroke();
+          } else if (box && nim && nim.naturalWidth) {
             ctx.drawImage(nim, box.x0, box.y0, box.w, box.h);
           }
         }
@@ -1121,7 +1133,7 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         variantBusy[key] = false;
         if (!j || !j.ok) return;
-        var pics = {}, pieces = {}, bands = {}, necks = {};
+        var pics = {}, pieces = {}, bands = {}, necks = {}, neckPts = {};
         (j.items || []).forEach(function (it) {
           if (!it || it.ok === false || !it.svg) return;
           var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
@@ -1130,10 +1142,11 @@
           if (it.svgPiece) pieces[String(it.value)] = String(it.svgPiece);
           if (it.svgBand) bands[String(it.value)] = String(it.svgBand);
           if (it.svgNeck) necks[String(it.value)] = String(it.svgNeck);
+          if (it.neckPts) neckPts[String(it.value)] = it.neckPts;
         });
         if (!Object.keys(pics).length) return;
         var bbox = (j.items || []).filter(function (it) { return it && it.bbox; }).map(function (it) { return it.bbox; })[0] || null;
-        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, bbox: bbox };
+        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, neckPts: neckPts, bbox: bbox };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
         if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины
