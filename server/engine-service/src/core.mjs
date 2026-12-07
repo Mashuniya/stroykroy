@@ -721,7 +721,9 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
       // Наложение на скетч: контур детали, обрезанный окном горловины/низа, в координатах детали
       const svgPiece = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${gb.x0} ${gb.y0} ${gb.x1 - gb.x0} ${gb.y1 - gb.y0}" preserveAspectRatio="none"><clipPath id="${clip}w"><rect x="${win.x0}" y="${win.y0}" width="${win.x1 - win.x0}" height="${win.y1 - win.y0}"/></clipPath><path d="${path(p, 0, 0)}" clip-path="url(#${clip}w)" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
-      return { value: it.value, label: it.label, ok: true, svg, svgPiece, bbox: gb };
+      // Только область горловины (viewBox = окно показа) — это кладут на скетч по калибровке из мастерской
+      const svgBand = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${win.x0} ${win.y0} ${win.x1 - win.x0} ${win.y1 - win.y0}" preserveAspectRatio="none"><path d="${path(p, 0, 0)}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, bbox: gb };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`

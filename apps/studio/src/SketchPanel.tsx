@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useMemo } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -154,6 +154,47 @@ function PointEditor({ src, w, h, items, onSet }: {
   );
 }
 
+
+type CalibBox = { x: number; y: number; w: number; h: number };
+/** Верх детали переда (горловина) в её координатах: SVG для наложения и его пропорции. */
+function bandOf(pieces: { name: string; outline: { points: { x: number; y: number }[] } }[] | null | undefined): { svg: string; aspect: number } | null {
+  const SKIP = /обтачк|планк|карман|подзор|facing|pocket|placket|воротн|collar|рукав|sleeve|пояс|waistband|манжет|cuff/i;
+  const pc = (pieces || []).find((p) => /перед|front/i.test(p.name) && !SKIP.test(p.name));
+  if (!pc) return null;
+  const xs = pc.outline.points.map((q) => q.x), ys = pc.outline.points.map((q) => q.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bandH = Math.max(10, (y1 - y0) * 0.42);
+  const d = pc.outline.points.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ") + "Z";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${x1 - x0} ${bandH}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+  return { svg, aspect: bandH / Math.max(1, x1 - x0) };
+}
+/** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
+function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; onChange: (c: CalibBox) => void }) {
+  const box = cal ?? { x: Math.round(w * 0.22), y: Math.round(h * 0.02), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) };
+  const url = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band.svg), [band.svg]);
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const toBox = (e: React.MouseEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * w, y: (e.clientY - r.top) / r.height * h };
+  };
+  return (
+    <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
+      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка горловины: перетащи контур на рисунке, ширина — ползунком. Так сайт наложит горловину.</div>
+      <div ref={ref} style={{ position: "relative", maxWidth: 520, userSelect: "none" }}>
+        <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
+        <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
+          onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
+          onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
+          onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
+          <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
+        </div>
+      </div>
+      <label style={{ fontSize: 11 }}>ширина: <input type="range" min={10} max={100} value={Math.round(box.w / w * 100)}
+        onChange={(e) => { const nw = Math.round(w * Number(e.target.value) / 100); onChange({ ...box, w: nw, h: Math.round(nw * band.aspect) }); }} /> {Math.round(box.w / w * 100)}%</label>
+    </div>
+  );
+}
 const btn = { fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" } as const;
 
 /**
@@ -339,6 +380,7 @@ export default function SketchPanel(props: {
     onChange({ ...sketch, variants: { ...(sketch.variants ?? {}), [key]: { ...v, points: pts } } });
   };
 
+  const band = isBase && buildPieces ? bandOf(buildPieces() as never) : null;
   const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })))
     .concat(isBase && sketch ? baseNames("neck").map((n, i) => ({ key: `neck:${i}`, label: `Калибровка горловины: ${n}`, pt: sketch.anchors?.neck?.[i] ?? null })) : []);
   const setBasePoint = (key: string, pt: SketchPt) => {
@@ -483,6 +525,10 @@ export default function SketchPanel(props: {
             {isBase
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}
+            {isBase && band && (
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band}
+                onChange={(c) => onChange({ ...sketch, calib: c })} />
+            )}
             {!isBase && (
               <label><input type="checkbox" checked={!!sketch.behind} onChange={(e) => onChange({ ...sketch, behind: e.target.checked })} /> рисовать под основой (например, капюшон сзади)</label>
             )}
