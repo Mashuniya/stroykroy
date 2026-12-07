@@ -101,6 +101,9 @@
     opt_31: { piece: 'hem', part: 'bottom' },
   };
 
+  // Картинки значений опций (горловины, форма низа): строятся движком один раз и запоминаются на странице
+  var variantCache = {};
+  var variantBusy = {};
   // Предыдущий выбор: вместе с ним сервер сравнит чертежи и скажет, какие детали изменились
   var pendingPrev = null;
   // Воротник подключён автоматически: один раз ставим «Обработка горловины = стойка»
@@ -1036,6 +1039,36 @@
     });
     // варианты рисунка основы (горловина, форма низа…): покупатель выбирает значение по картинкам
     if (cfg.sketch && cfg.sketch.variantOption && cfg.sketch.variants) picOpt[cfg.sketch.variantOption] = cfg.sketch.variants;
+    // Если модель ещё не несёт картинок значений (их не сохранили из мастерской) — строим их движком
+    // тем же способом, что и в «Картинками»: покупатель видит формы горловин картинками, как в мастерской.
+    Object.keys(VARIANT_OPTIONS).forEach(function (name) {
+      var o = on.filter(function (x) { return x.name === name; })[0];
+      if (!o) return;
+      if (picOpt[name] && Object.keys(picOpt[name]).length) return;
+      var key = String(cfg.model || "") + "|" + name;
+      if (variantCache[key]) { picOpt[name] = variantCache[key]; return; }
+      if (variantBusy[key]) return;
+      variantBusy[key] = true;
+      var v = VARIANT_OPTIONS[name];
+      var url = cfg.api.replace(/preview(\/)?$/, "variants");
+      fetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: cfg.model, option: name, piece: v.piece, part: v.part, size: 84 })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        variantBusy[key] = false;
+        if (!j || !j.ok) return;
+        var pics = {};
+        (j.items || []).forEach(function (it) {
+          if (!it || it.ok === false || !it.svg) return;
+          var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
+          pics[String(it.value)] = { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(String(it.svg)), label: label };
+        });
+        if (!Object.keys(pics).length) return;
+        variantCache[key] = pics;
+        optionsSig = ""; // перерисовать блок опций уже с картинками
+        syncOptions();
+      }).catch(function () { variantBusy[key] = false; });
+    });
 
     function addGroup(title, items, open, note) {
       var det = h('details', { class: 'sk-optgrp' });
