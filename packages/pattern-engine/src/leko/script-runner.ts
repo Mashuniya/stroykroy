@@ -246,7 +246,10 @@ export function runLekoScript(код: string, M: Measurements, P: Eases, inputVa
     if (typeof name !== "string" || !name) throw new Error('input: первым аргументом нужно имя в кавычках, например input("пар_16", 5)');
     const d = typeof def === "number" && Number.isFinite(def) ? def : 0;
     const given = inputValues?.[name];
-    const value = typeof given === "number" && Number.isFinite(given) ? given : d;
+    // «мы в мастерской» — флаг сшивки/3D-симуляции (как в CLO 3D). Такой функции у нас нет:
+    // мастерская — просмотрщик лекал, поэтому всем алгоритмам по умолчанию ставим 0
+    // (иначе манжета/воротник рисуют только точки и не записывают деталь).
+    const value = typeof given === "number" && Number.isFinite(given) ? given : (name === "мы_в_мастерской" ? 0 : d);
     if (!declaredInputs.some((i) => i.name === name)) {
       const m = (meta && typeof meta === "object" ? meta : {}) as { option?: unknown; hidden?: unknown; title?: unknown; values?: unknown; hint?: unknown };
       const item: ScriptInput = { name, default: d, value };
