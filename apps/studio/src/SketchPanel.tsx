@@ -61,7 +61,7 @@ const BASE_HINT: Record<string, string[]> = {
   collar: ["левый край горловины", "правый край горловины"],
   // Калибровка для наложения горловины на сай��е: три точки на рисунке основы.
   // По ним сайт растягивает контур детали на силуэт скетча.
-  neck: ["левый бок изделия (середина высоты)", "правый бок изделия (середина высоты)", "центр горловины (линия плеч)"],
+  neck: ["1) левый бок, середина высоты", "2) правый бок, та же высота", "3) центр горловины, линия плеч"],
 };
 /** Подписи точек на рисунке ЭЛЕМЕНТА. */
 const ELEMENT_HINT: Record<string, string[]> = {
@@ -473,6 +473,13 @@ export default function SketchPanel(props: {
               const lost = view === "front" && full?.back ? "рисунок, все точки и вид сзади" : "рисунок и все его точки";
               if (window.confirm(`Убрать ${lost}? Вернуть их будет нельзя. Чтобы только поменять картинку, нажмите «Заменить рисунок» — точки сохранятся.`)) onChange(undefined);
             }}>убрать рисунок</button></div>
+            {isBase && (
+              <div data-neck-calib-note style={{ fontSize: 11, color: "#2f6f4f", background: "#eef6f1", border: "1px solid #cfe0d6", borderRadius: 4, padding: "4px 6px" }}>
+                Точки калибровки — только для того, чтобы сайт наложил горловину на рисунок.
+                Точки 1 и 2 — бока изделия на одной высоте (середина), точка 3 — центр горловины на линии плеч.
+                Стрелки двигают выбранную точку.
+              </div>
+            )}
             {isBase
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}
