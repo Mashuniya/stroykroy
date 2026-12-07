@@ -59,6 +59,9 @@ export interface OptionDef { name: string; title: string; values?: (number | [nu
 const BASE_HINT: Record<string, string[]> = {
   sleeve: ["правая пройма: верх", "правая пройма: низ"],
   collar: ["левый край горловины", "правый край горловины"],
+  // Калибровка для наложения горловины на сай��е: три точки на рисунке основы.
+  // По ним сайт растягивает контур детали на силуэт скетча.
+  neck: ["левый бок изделия (середина высоты)", "правый бок изделия (середина высоты)", "центр горловины (линия плеч)"],
 };
 /** Подписи точек на рисунке ЭЛЕМЕНТА. */
 const ELEMENT_HINT: Record<string, string[]> = {
@@ -335,7 +338,8 @@ export default function SketchPanel(props: {
     onChange({ ...sketch, variants: { ...(sketch.variants ?? {}), [key]: { ...v, points: pts } } });
   };
 
-  const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })));
+  const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })))
+    .concat(isBase && sketch ? baseNames("neck").map((n, i) => ({ key: `neck:${i}`, label: `Калибровка горловины: ${n}`, pt: sketch.anchors?.neck?.[i] ?? null })) : []);
   const setBasePoint = (key: string, pt: SketchPt) => {
     if (!sketch) return;
     const [k, i] = key.split(":");

@@ -389,7 +389,7 @@
     var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
     var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
     var svg = c.pieces[String(val)];
-    return svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null;
+    return svg ? { url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), bbox: c.bbox } : null;
   }
   var sketchCache = {}; // view → { sig, url }
   function renderSketch(view, done) {
@@ -398,9 +398,9 @@
     if (!layers) { sketchCache[view] = null; return done(null); }
     var patch = sk.patch || null;
     var neck = neckOverlay(view);
-    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neck || '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
+    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neck ? neck.url : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
-    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neck ? [neck] : []).concat(layers.map(function (l) { return l.src; }));
+    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neck ? [neck.url] : []).concat(layers.map(function (l) { return l.src; }));
     var left = todo.length;
     todo.forEach(function (u) {
       loadImg(u, function () {
@@ -430,8 +430,24 @@
         draw(sk.src, W, H, null);
         // выбранная горловина/низ: контур детали растягиваем на силуэт скетча
         if (neck) {
-          var box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
-          var nim = sketchImgs[neck] && sketchImgs[neck].img;
+          var nim = sketchImgs[neck.url] && sketchImgs[neck.url].img;
+          var box = null, cal = sk.anchors && sk.anchors.neck;
+          if (cal && cal.length === 3 && cal[0] && cal[1] && cal[2] && neck.bbox) {
+            // Калибровка из мастерской: 3 точки на рисунке — левый бок, правый бок (середина высоты) и центр горловины
+            var bb = neck.bbox, L = cal[0], R = cal[1], T = cal[2];
+            var sH = Math.abs(R.x - L.x) / Math.max(1e-6, bb.x1 - bb.x0);
+            var sV = Math.abs(L.y - T.y) / Math.max(1e-6, (bb.y0 + bb.y1) / 2 - bb.y0);
+            var sc = (sH + sV) / 2;
+            if (sc > 0) {
+              box = {
+                x0: (L.x + R.x) / 2 - (bb.x1 - bb.x0) / 2 * sc,
+                y0: T.y,
+                w: (bb.x1 - bb.x0) * sc,
+                h: (bb.y1 - bb.y0) * sc
+              };
+            }
+          }
+          if (!box) box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
           if (box && nim && nim.naturalWidth) {
             ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
             ctx.drawImage(nim, box.x0, box.y0, box.w, box.h);
@@ -1107,7 +1123,8 @@
           if (it.svgPiece) pieces[String(it.value)] = String(it.svgPiece);
         });
         if (!Object.keys(pics).length) return;
-        variantCache[key] = { pics: pics, pieces: pieces };
+        var bbox = (j.items || []).filter(function (it) { return it && it.bbox; }).map(function (it) { return it.bbox; })[0] || null;
+        variantCache[key] = { pics: pics, pieces: pieces, bbox: bbox };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
         if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины
