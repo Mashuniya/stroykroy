@@ -190,7 +190,7 @@ function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: numbe
           <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
         </div>
       </div>
-      <label style={{ fontSize: 11 }}>ширина: <input type="range" min={10} max={100} value={Math.round(box.w / w * 100)}
+      <label style={{ fontSize: 11 }}>ширина: <input type="range" min={10} max={400} value={Math.min(400, Math.round(box.w / w * 100))}
         onChange={(e) => { const nw = Math.round(w * Number(e.target.value) / 100); onChange({ ...box, w: nw, h: Math.round(nw * band.aspect) }); }} /> {Math.round(box.w / w * 100)}%</label>
     </div>
   );
