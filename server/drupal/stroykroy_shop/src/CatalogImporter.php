@@ -123,6 +123,13 @@ class CatalogImporter {
             "w" => (float) ($c["w"] ?? 0), "h" => (float) ($c["h"] ?? 0),
           ];
         }
+        if (!empty($p['sketch']['calibBottom']) && is_array($p['sketch']['calibBottom'])) {
+          $c2 = $p['sketch']['calibBottom'];
+          $sketch['calibBottom'] = [
+            "x" => (float) ($c2["x"] ?? 0), "y" => (float) ($c2["y"] ?? 0),
+            "w" => (float) ($c2["w"] ?? 0), "h" => (float) ($c2["h"] ?? 0),
+          ];
+        }
         // варианты рисунка основы по значениям опции (горловина, форма низа): без них сайт
         // показывает только текстовый список, а покупателю нужны картинки
         $this->attachVariants($sketch, "$cid-base", (array) ($p['sketch'] ?? []));

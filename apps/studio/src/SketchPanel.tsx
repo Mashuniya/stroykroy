@@ -173,21 +173,38 @@ function neckArcOf(pts: { x: number; y: number }[]): { x: number; y: number }[] 
   const A = arc(a, b), B = arc(b, a);
   return A.length <= B.length ? A : B;
 }
-/** Линия выреза в её координатах: SVG для наложения и пропорции. */
-function bandOf(pieces: { name: string; outline: { points: { x: number; y: number }[] } }[] | null | undefined): { svg: string; aspect: number } | null {
+/** Линия низа: короткая дуга между крайними боковыми точками нижней части детали. */
+function hemArcOf(pts: { x: number; y: number }[]): { x: number; y: number }[] | null {
+  if (!pts || pts.length < 8) return null;
+  const ys = pts.map((q) => q.y), ymax = Math.max(...ys), ymin = Math.min(...ys);
+  const cut = ymax - (ymax - ymin) * 0.35;
+  let li = -1, ri = -1;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].y < cut) continue;
+    if (li < 0 || pts[i].x < pts[li].x) li = i;
+    if (ri < 0 || pts[i].x > pts[ri].x) ri = i;
+  }
+  if (li < 0 || ri < 0 || li === ri) return null;
+  const n = pts.length;
+  const arc = (i: number, j: number) => { const out: { x: number; y: number }[] = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(li, ri), B = arc(ri, li);
+  return A.length <= B.length ? A : B;
+}
+/** Линия выреза/низа в её координатах: SVG для наложения и пропорции. */
+function bandOf(pieces: { name: string; outline: { points: { x: number; y: number }[] } }[] | null | undefined, part: "top" | "bottom" = "top"): { svg: string; aspect: number } | null {
   const SKIP = /обтачк|планк|карман|подзор|facing|pocket|placket|воротн|collar|рукав|sleeve|пояс|waistband|манжет|cuff/i;
   const pc = (pieces || []).find((p) => /перед|front/i.test(p.name) && !SKIP.test(p.name));
-  const neck = pc ? neckArcOf(pc.outline.points) : null;
-  if (!neck || neck.length < 2) return null;
-  const xs = neck.map((q) => q.x), ys = neck.map((q) => q.y);
+  const line = pc ? (part === "top" ? neckArcOf(pc.outline.points) : hemArcOf(pc.outline.points)) : null;
+  if (!line || line.length < 2) return null;
+  const xs = line.map((q) => q.x), ys = line.map((q) => q.y);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
   const w = Math.max(0.5, x1 - x0), h = Math.max(0.5, y1 - y0);
-  const d = neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ");
+  const d = line.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
   return { svg, aspect: h / w };
 }
 /** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
-function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; onChange: (c: CalibBox) => void }) {
+function CalibEditor({ src, w, h, cal, band, title, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; onChange: (c: CalibBox) => void }) {
   const box = cal ?? { x: Math.round(w * 0.22), y: Math.round(h * 0.02), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) };
   const url = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band.svg), [band.svg]);
   const ref = useRef<HTMLDivElement>(null);
@@ -200,7 +217,7 @@ function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: numbe
   const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
   return (
     <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
-      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка горловины: перетащи контур на рисунке; ширина — кнопками −/+ (по 1 px), крупно — ползунком.</div>
+      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина — кнопками −/+ (по 1 px), крупно — ползунком.</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
         <span>ширина:</span>
         <button style={btn} onClick={() => setW(box.w - 1)} title="уже на 1 px">−</button>
@@ -417,7 +434,8 @@ export default function SketchPanel(props: {
     onChange({ ...sketch, variants: { ...(sketch.variants ?? {}), [key]: { ...v, points: pts } } });
   };
 
-  const band = isBase && buildPieces ? bandOf(buildPieces() as never) : null;
+  const band = isBase && buildPieces ? bandOf(buildPieces() as never, "top") : null;
+  const bandBottom = isBase && buildPieces ? bandOf(buildPieces() as never, "bottom") : null;
   const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })))
     .concat(isBase && sketch ? baseNames("neck").map((n, i) => ({ key: `neck:${i}`, label: `Калибровка горловины: ${n}`, pt: sketch.anchors?.neck?.[i] ?? null })) : []);
   const setBasePoint = (key: string, pt: SketchPt) => {
@@ -563,8 +581,12 @@ export default function SketchPanel(props: {
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}
             {isBase && band && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band}
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band} title="горловины"
                 onChange={(c) => onChange({ ...sketch, calib: c })} />
+            )}
+            {isBase && bandBottom && (
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа"
+                onChange={(c) => onChange({ ...sketch, calibBottom: c })} />
             )}
             {!isBase && (
               <label><input type="checkbox" checked={!!sketch.behind} onChange={(e) => onChange({ ...sketch, behind: e.target.checked })} /> рисовать под основой (например, капюшон сзади)</label>

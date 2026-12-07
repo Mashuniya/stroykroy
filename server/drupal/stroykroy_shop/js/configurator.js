@@ -399,6 +399,19 @@
       bbox: c.bbox
     } : null;
   }
+  // линия низа (форма трусов/низа) для текущего значения opt_31
+  function hemOverlay(view) {
+    var b = cfg.sketch; if (!b) return null;
+    var name = "opt_31";
+    if (!VARIANT_OPTIONS[name]) return null;
+    var c = variantCache[String(cfg.model || "") + "|" + name];
+    if (!c || !c.hemPts) return null;
+    var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
+    var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
+    var pts = c.hemPts[String(val)];
+    var sk = view === "back" ? (b.back || null) : b;
+    return pts && sk && sk.calibBottom ? { pts: pts, calib: sk.calibBottom } : null;
+  }
   var sketchCache = {}; // view → { sig, url }
   function renderSketch(view, done) {
     var sk = baseView(view);
@@ -408,7 +421,8 @@
     var neck = neckOverlay(view);
     var useCalib = !!(sk.calib && sk.calib.w > 0 && sk.calib.h > 0 && neck && neck.neckUrl);
     var neckSrc = neck ? (useCalib ? neck.neckUrl : neck.url) : null;
-    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neckSrc || '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
+    var hem = hemOverlay(view);
+    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neckSrc || '') + '|' + (hem ? 'h' + hem.pts.length + hem.calib.x : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
     var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neckSrc ? [neckSrc] : []).concat(layers.map(function (l) { return l.src; }));
     var left = todo.length;
@@ -470,6 +484,18 @@
             ctx.stroke();
           } else if (box && nim && nim.naturalWidth) {
             ctx.drawImage(nim, box.x0, box.y0, box.w, box.h);
+          }
+          if (hem) {
+            var hb = { x0: hem.calib.x * W / sk.w, y0: hem.calib.y * H / sk.h, w: hem.calib.w * W / sk.w, h: hem.calib.h * H / sk.h };
+            ctx.beginPath();
+            hem.pts.forEach(function (q, i) {
+              var X = hb.x0 + q[0] * hb.w, Y = hb.y0 + q[1] * hb.h;
+              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+            });
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 1;
+            ctx.lineJoin = "round";
+            ctx.stroke();
           }
         }
         if (patch) draw(patch.src, patch.w || W, patch.h || H, null);
@@ -1133,7 +1159,7 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         variantBusy[key] = false;
         if (!j || !j.ok) return;
-        var pics = {}, pieces = {}, bands = {}, necks = {}, neckPts = {};
+        var pics = {}, pieces = {}, bands = {}, necks = {}, neckPts = {}, hemPts = {};
         (j.items || []).forEach(function (it) {
           if (!it || it.ok === false || !it.svg) return;
           var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
@@ -1143,10 +1169,11 @@
           if (it.svgBand) bands[String(it.value)] = String(it.svgBand);
           if (it.svgNeck) necks[String(it.value)] = String(it.svgNeck);
           if (it.neckPts) neckPts[String(it.value)] = it.neckPts;
+          if (it.hemPts) hemPts[String(it.value)] = it.hemPts;
         });
         if (!Object.keys(pics).length) return;
         var bbox = (j.items || []).filter(function (it) { return it && it.bbox; }).map(function (it) { return it.bbox; })[0] || null;
-        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, neckPts: neckPts, bbox: bbox };
+        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, neckPts: neckPts, hemPts: hemPts, bbox: bbox };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
         if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины

@@ -652,6 +652,23 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
  * верх (горловины) или низ (форма низа). Так же показывает варианты панель «Рисунок» в мастерской.
  */
 
+/** Линия низа: короткая дуга между крайними боковыми точками нижней части детали. */
+function hemArcOf(pts) {
+  if (!pts || pts.length < 8) return null;
+  const ys = pts.map((q) => q.y), ymax = Math.max(...ys), ymin = Math.min(...ys);
+  const cut = ymax - (ymax - ymin) * 0.35;
+  let li = -1, ri = -1;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].y < cut) continue;
+    if (li < 0 || pts[i].x < pts[li].x) li = i;
+    if (ri < 0 || pts[i].x > pts[ri].x) ri = i;
+  }
+  if (li < 0 || ri < 0 || li === ri) return null;
+  const n = pts.length;
+  const arc = (i, j) => { const out = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(li, ri), B = arc(ri, li);
+  return A.length <= B.length ? A : B;
+}
 /** Вырез горловины: короткая дуга контура между двумя верхними точками (линия плеч). */
 function neckArcOf(pts) {
   if (!pts || pts.length < 8) return null;
@@ -749,11 +766,21 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
         x1: Math.max(...neck.map((q) => q.x)), y1: Math.max(...neck.map((q) => q.y))
       } : null;
       const svgNeck = neck && nb ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${nb.x0} ${nb.y0} ${Math.max(0.5, nb.x1 - nb.x0)} ${Math.max(0.5, nb.y1 - nb.y0)}" preserveAspectRatio="none"><path d="${neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ")}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      // Линия низа (для «формы низа»): та же логика, но нижняя дуга
+      const hem = p && part === "bottom" ? hemArcOf(p) : null;
+      const hb = hem && hem.length ? {
+        x0: Math.min(...hem.map((q) => q.x)), y0: Math.min(...hem.map((q) => q.y)),
+        x1: Math.max(...hem.map((q) => q.x)), y1: Math.max(...hem.map((q) => q.y))
+      } : null;
+      const hemPts = hem && hb ? hem.map((q) => [
+        Number(((q.x - hb.x0) / Math.max(1e-6, hb.x1 - hb.x0)).toFixed(4)),
+        Number(((q.y - hb.y0) / Math.max(1e-6, hb.y1 - hb.y0)).toFixed(4))
+      ]) : null;
       const neckPts = neck && nb ? neck.map((q) => [
         Number(((q.x - nb.x0) / Math.max(1e-6, nb.x1 - nb.x0)).toFixed(4)),
         Number(((q.y - nb.y0) / Math.max(1e-6, nb.y1 - nb.y0)).toFixed(4))
       ]) : null;
-      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, bbox: gb };
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, hemPts, bbox: gb };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
