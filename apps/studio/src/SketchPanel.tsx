@@ -436,8 +436,7 @@ export default function SketchPanel(props: {
 
   const band = isBase && buildPieces ? bandOf(buildPieces() as never, "top") : null;
   const bandBottom = isBase && buildPieces ? bandOf(buildPieces() as never, "bottom") : null;
-  const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })))
-    .concat(isBase && sketch ? baseNames("neck").map((n, i) => ({ key: `neck:${i}`, label: `Калибровка горловины: ${n}`, pt: sketch.anchors?.neck?.[i] ?? null })) : []);
+  const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })));
   const setBasePoint = (key: string, pt: SketchPt) => {
     if (!sketch) return;
     const [k, i] = key.split(":");
@@ -570,13 +569,6 @@ export default function SketchPanel(props: {
               const lost = view === "front" && full?.back ? "рисунок, все точки и вид сзади" : "рисунок и все его точки";
               if (window.confirm(`Убрать ${lost}? Вернуть их будет нельзя. Чтобы только поменять картинку, нажмите «Заменить рисунок» — точки сохранятся.`)) onChange(undefined);
             }}>убрать рисунок</button></div>
-            {isBase && (
-              <div data-neck-calib-note style={{ fontSize: 11, color: "#2f6f4f", background: "#eef6f1", border: "1px solid #cfe0d6", borderRadius: 4, padding: "4px 6px" }}>
-                Точки калибровки — только для того, чтобы сайт наложил горловину на рисунок.
-                Поставь две точки: <b>левый и правый край изделия на одной высоте</b> (где пошире — например, по бёдрам).
-                Больше ничего ставить не нужно; стрелками точку можно сдвинуть.
-              </div>
-            )}
             {isBase
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}

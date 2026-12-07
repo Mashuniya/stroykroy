@@ -460,14 +460,6 @@
             // Калибровка из мастерской: прямоугольник на рисунке, куда положить область горловины
             var cb = sk.calib;
             box = { x0: cb.x * W / sk.w, y0: cb.y * H / sk.h, w: cb.w * W / sk.w, h: cb.h * H / sk.h };
-          } else if (cal && cal.length >= 2 && cal[0] && cal[1] && neck.bbox) {
-            // Старая калибровка двумя точками: левый и правый край изделия на одной высоте
-            var bb = neck.bbox, L = cal[0], R = cal[1];
-            var sc = Math.abs(R.x - L.x) / Math.max(1e-6, bb.x1 - bb.x0);
-            var ab = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
-            if (sc > 0 && ab) {
-              box = { x0: (L.x + R.x) / 2 - (bb.x1 - bb.x0) / 2 * sc, y0: ab.y0, w: (bb.x1 - bb.x0) * sc, h: (bb.y1 - bb.y0) * sc };
-            }
           }
           if (!box) box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
           ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
