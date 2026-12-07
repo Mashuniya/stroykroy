@@ -108,6 +108,7 @@ function PointEditor({ src, w, h, items, onSet }: {
 }) {
   const [active, setActive] = useState(items[0]?.key ?? "");
   const [zoom, setZoom] = useState(1);
+  const areaRef = useRef<HTMLDivElement>(null); // чтобы стрелки работали сразу после выбора точки в списке
   const [drag, setDrag] = useState<string | null>(null);
   const moved = useRef(false);
   const cur = items.some((i) => i.key === active) ? active : items[0]?.key ?? "";
@@ -119,7 +120,7 @@ function PointEditor({ src, w, h, items, onSet }: {
     <div style={{ display: "grid", gap: 4 }}>
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
         {items.map((p) => (
-          <button key={p.key} data-sketch-point={p.key} onClick={() => setActive(p.key)}
+          <button key={p.key} data-sketch-point={p.key} onClick={() => { setActive(p.key); areaRef.current?.focus(); }}
             style={{ fontSize: 11, padding: "2px 6px", border: "1px solid " + (cur === p.key ? "#0b7a62" : "#c7d6cd"), background: cur === p.key ? "#e3f3ee" : "#fff", borderRadius: 4 }}>
             {p.pt ? "✓ " : ""}{p.label}
           </button>
@@ -129,7 +130,7 @@ function PointEditor({ src, w, h, items, onSet }: {
         Выберите точку кнопкой и щёлкните по рисунку; точку можно перетащить, стрелками сдвигать на 1 пиксель (Shift — на 5). Увеличить:{" "}
         {[1, 2, 3, 4].map((z) => <button key={z} style={{ fontSize: 10, marginRight: 2, fontWeight: zoom === z ? "bold" : "normal" }} onClick={() => setZoom(z)}>×{z}</button>)}
       </div>
-      <div tabIndex={0} style={{ maxWidth: 520, maxHeight: 560, overflow: "auto", border: "1px solid #c7d6cd", outline: "none" }}
+      <div ref={areaRef} tabIndex={0} style={{ maxWidth: 520, maxHeight: 560, overflow: "auto", border: "1px solid #c7d6cd", outline: "none" }}
         onKeyDown={(e) => {
           const d = e.shiftKey ? 5 : 1;
           const dx = e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0, dy = e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0;
