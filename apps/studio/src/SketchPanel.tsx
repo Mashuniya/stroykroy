@@ -178,9 +178,29 @@ function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: numbe
     const r = ref.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width * w, y: (e.clientY - r.top) / r.height * h };
   };
+  const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)), h: Math.max(4, Math.round(nw * band.aspect)) });
+  const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
   return (
     <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
-      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка горловины: перетащи контур на рисунке, ширина — ползунком. Так сайт наложит горловину.</div>
+      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка горловины: перетащи контур на рисунке; ширина — кнопками −/+ (по 1 px), крупно — ползунком.</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+        <span>ширина:</span>
+        <button style={btn} onClick={() => setW(box.w - 1)} title="уже на 1 px">−</button>
+        <input type="number" value={box.w} style={{ width: 64 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setW(v); }} />
+        <button style={btn} onClick={() => setW(box.w + 1)} title="шире на 1 px">+</button>
+        <span style={{ color: "#5a6b62" }}>{Math.round(box.w / w * 100)}%</span>
+        <input type="range" min={10} max={400} value={Math.min(400, Math.round(box.w / w * 100))}
+          onChange={(e) => setW(w * Number(e.target.value) / 100)} style={{ flex: 1, minWidth: 80 }} title="крупно: 10…400%" />
+      </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+        <span>сдвиг:</span>
+        <button style={btn} onClick={() => nudge(-1, 0)}>←</button>
+        <button style={btn} onClick={() => nudge(1, 0)}>→</button>
+        <button style={btn} onClick={() => nudge(0, -1)}>↑</button>
+        <button style={btn} onClick={() => nudge(0, 1)}>↓</button>
+        <span style={{ color: "#5a6b62" }}>x {Math.round(box.x)}, y {Math.round(box.y)}</span>
+        <button style={btn} onClick={() => onChange({ x: Math.round(w * 0.22), y: Math.round(h * 0.02), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) })}>сбросить</button>
+      </div>
       <div ref={ref} style={{ position: "relative", maxWidth: 520, userSelect: "none" }}>
         <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
         <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
@@ -190,11 +210,10 @@ function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: numbe
           <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
         </div>
       </div>
-      <label style={{ fontSize: 11 }}>ширина: <input type="range" min={10} max={400} value={Math.min(400, Math.round(box.w / w * 100))}
-        onChange={(e) => { const nw = Math.round(w * Number(e.target.value) / 100); onChange({ ...box, w: nw, h: Math.round(nw * band.aspect) }); }} /> {Math.round(box.w / w * 100)}%</label>
     </div>
   );
 }
+
 const btn = { fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" } as const;
 
 /**
