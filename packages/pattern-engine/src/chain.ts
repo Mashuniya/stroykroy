@@ -199,7 +199,13 @@ function runBaseWithElements(list: SavedConstruction[], base: SavedConstruction,
       // значение опции смотрим у владельца связи (у рукава «низ рукава» = манжета/окантовка),
       // потом у основы, потом уже объявленные опции
       const v = vals[owner.id]?.[l.option] ?? vals[base.id]?.[l.option] ?? declared[l.option];
-      if (!l.option || linkOn(l, v)) { runElement(c, KIND_TITLES[c.kind ?? "other"] ?? "Элемент"); processLinks(c, depth + 1); }
+      if (!l.option || linkOn(l, v)) {
+        // связь передаёт элементу своё значение (низ рукава = манжета → манжета получает facing_s = 1,
+        // иначе ей доставалось значение основы 0 и она не записывала деталь)
+        if (l.option && typeof v === "number") vals[c.id] = { ...(vals[c.id] ?? {}), [l.option]: v };
+        runElement(c, KIND_TITLES[c.kind ?? "other"] ?? "Элемент");
+        processLinks(c, depth + 1);
+      }
     }
   };
   if (!base.noLinks) {
