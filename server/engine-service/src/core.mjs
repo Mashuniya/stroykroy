@@ -651,6 +651,25 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
  * Картинки значений опции: для каждого значения строим чертёж и рисуем контур переда/спинки —
  * верх (горловины) или низ (форма низа). Так же показывает варианты панель «Рисунок» в мастерской.
  */
+
+/** Вырез горловины: короткая дуга контура между двумя верхними точками (линия плеч). */
+function neckArcOf(pts) {
+  if (!pts || pts.length < 8) return null;
+  const n = pts.length;
+  let a = 0;
+  for (let i = 1; i < n; i++) if (pts[i].y < pts[a].y) a = i;
+  const xs = pts.map((q) => q.x), xmin = Math.min(...xs), xmax = Math.max(...xs);
+  let b = -1, bestY = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(pts[i].x - pts[a].x) < (xmax - xmin) * 0.15) continue;
+    if (pts[i].y < bestY) { bestY = pts[i].y; b = i; }
+  }
+  if (b < 0) return null;
+  const arc = (i, j) => { const out = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(a, b), B = arc(b, a);
+  return A.length <= B.length ? A : B;
+}
+
 export function variantThumbs(model, sel = {}, { option, piece = "front", part = "top", size = 84 } = {}) {
   const base = resolve(model, sel);
   const opt = optionList(base.ch, base.base, model).find((o) => o.name === option);
@@ -723,7 +742,14 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       const svgPiece = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${gb.x0} ${gb.y0} ${gb.x1 - gb.x0} ${gb.y1 - gb.y0}" preserveAspectRatio="none"><clipPath id="${clip}w"><rect x="${win.x0}" y="${win.y0}" width="${win.x1 - win.x0}" height="${win.y1 - win.y0}"/></clipPath><path d="${path(p, 0, 0)}" clip-path="url(#${clip}w)" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
       // Только область горловины (viewBox = окно показа) — это кладут на скетч по калибровке из мастерской
       const svgBand = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${win.x0} ${win.y0} ${win.x1 - win.x0} ${win.y1 - win.y0}" preserveAspectRatio="none"><path d="${path(p, 0, 0)}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
-      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, bbox: gb };
+      // Только линия выреза (без плеч и пройм): её и кладут на скетч по калибровке
+      const neck = p && part === "top" ? neckArcOf(p) : null;
+      const nb = neck && neck.length ? {
+        x0: Math.min(...neck.map((q) => q.x)), y0: Math.min(...neck.map((q) => q.y)),
+        x1: Math.max(...neck.map((q) => q.x)), y1: Math.max(...neck.map((q) => q.y))
+      } : null;
+      const svgNeck = neck && nb ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${nb.x0} ${nb.y0} ${Math.max(0.5, nb.x1 - nb.x0)} ${Math.max(0.5, nb.y1 - nb.y0)}" preserveAspectRatio="none"><path d="${neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ")}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, bbox: gb };
     }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`

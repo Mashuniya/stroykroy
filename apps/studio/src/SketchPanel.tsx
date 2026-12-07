@@ -156,17 +156,35 @@ function PointEditor({ src, w, h, items, onSet }: {
 
 
 type CalibBox = { x: number; y: number; w: number; h: number };
-/** Верх детали переда (горловина) в её координатах: SVG для наложения и его пропорции. */
+/** Линия выреза: короткая дуга контура между двумя верхними точками (линия плеч). */
+function neckArcOf(pts: { x: number; y: number }[]): { x: number; y: number }[] | null {
+  if (!pts || pts.length < 8) return null;
+  const n = pts.length;
+  let a = 0;
+  for (let i = 1; i < n; i++) if (pts[i].y < pts[a].y) a = i;
+  const xs = pts.map((q) => q.x), xmin = Math.min(...xs), xmax = Math.max(...xs);
+  let b = -1, bestY = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(pts[i].x - pts[a].x) < (xmax - xmin) * 0.15) continue;
+    if (pts[i].y < bestY) { bestY = pts[i].y; b = i; }
+  }
+  if (b < 0) return null;
+  const arc = (i: number, j: number) => { const out: { x: number; y: number }[] = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(a, b), B = arc(b, a);
+  return A.length <= B.length ? A : B;
+}
+/** Линия выреза в её координатах: SVG для наложения и пропорции. */
 function bandOf(pieces: { name: string; outline: { points: { x: number; y: number }[] } }[] | null | undefined): { svg: string; aspect: number } | null {
   const SKIP = /обтачк|планк|карман|подзор|facing|pocket|placket|воротн|collar|рукав|sleeve|пояс|waistband|манжет|cuff/i;
   const pc = (pieces || []).find((p) => /перед|front/i.test(p.name) && !SKIP.test(p.name));
-  if (!pc) return null;
-  const xs = pc.outline.points.map((q) => q.x), ys = pc.outline.points.map((q) => q.y);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const bandH = Math.max(10, (y1 - y0) * 0.42);
-  const d = pc.outline.points.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ") + "Z";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${x1 - x0} ${bandH}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
-  return { svg, aspect: bandH / Math.max(1, x1 - x0) };
+  const neck = pc ? neckArcOf(pc.outline.points) : null;
+  if (!neck || neck.length < 2) return null;
+  const xs = neck.map((q) => q.x), ys = neck.map((q) => q.y);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+  const w = Math.max(0.5, x1 - x0), h = Math.max(0.5, y1 - y0);
+  const d = neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+  return { svg, aspect: h / w };
 }
 /** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
 function CalibEditor({ src, w, h, cal, band, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; onChange: (c: CalibBox) => void }) {

@@ -390,9 +390,11 @@
     var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
     var svg = c.pieces[String(val)];
     var band = c.bands && c.bands[String(val)];
+    var neck = c.necks && c.necks[String(val)];
     return svg ? {
       url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg),
       bandUrl: band ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band) : null,
+      neckUrl: neck ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(neck) : null,
       bbox: c.bbox
     } : null;
   }
@@ -403,8 +405,8 @@
     if (!layers) { sketchCache[view] = null; return done(null); }
     var patch = sk.patch || null;
     var neck = neckOverlay(view);
-    var useCalib = !!(sk.calib && sk.calib.w > 0 && sk.calib.h > 0 && neck && neck.bandUrl);
-    var neckSrc = neck ? (useCalib ? neck.bandUrl : neck.url) : null;
+    var useCalib = !!(sk.calib && sk.calib.w > 0 && sk.calib.h > 0 && neck && neck.neckUrl);
+    var neckSrc = neck ? (useCalib ? neck.neckUrl : neck.url) : null;
     var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neckSrc || '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
     var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neckSrc ? [neckSrc] : []).concat(layers.map(function (l) { return l.src; }));
@@ -1119,7 +1121,7 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         variantBusy[key] = false;
         if (!j || !j.ok) return;
-        var pics = {}, pieces = {}, bands = {};
+        var pics = {}, pieces = {}, bands = {}, necks = {};
         (j.items || []).forEach(function (it) {
           if (!it || it.ok === false || !it.svg) return;
           var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
@@ -1127,10 +1129,11 @@
           // контур детали (обрезан окном горловины/низа) — накладываем на скетч
           if (it.svgPiece) pieces[String(it.value)] = String(it.svgPiece);
           if (it.svgBand) bands[String(it.value)] = String(it.svgBand);
+          if (it.svgNeck) necks[String(it.value)] = String(it.svgNeck);
         });
         if (!Object.keys(pics).length) return;
         var bbox = (j.items || []).filter(function (it) { return it && it.bbox; }).map(function (it) { return it.bbox; })[0] || null;
-        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, bbox: bbox };
+        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, bbox: bbox };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
         if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины
