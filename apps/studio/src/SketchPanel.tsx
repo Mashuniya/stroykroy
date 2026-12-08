@@ -258,6 +258,7 @@ function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: str
         <button style={btn} onClick={() => onChange(def())}>сбросить</button>
       </div>
     </div>
+  );
 }
 
 const btn = { fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" } as const;
