@@ -749,6 +749,21 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
     const pts = lists.flat();
     return { x0: Math.min(...pts.map((q) => q.x)), y0: Math.min(...pts.map((q) => q.y)), x1: Math.max(...pts.map((q) => q.x)), y1: Math.max(...pts.map((q) => q.y)) };
   })();
+  // Общая рамка выреза/низа для ВСЕХ значений: иначе каждый вариант растягивался бы
+  // в свой прямоугольник и глубина у всех была бы одинаковой.
+  const unionBox = (arcs) => {
+    const all = arcs.filter((a) => a && a.length).flat();
+    if (!all.length) return null;
+    return {
+      x0: Math.min(...all.map((q) => q.x)), y0: Math.min(...all.map((q) => q.y)),
+      x1: Math.max(...all.map((q) => q.x)), y1: Math.max(...all.map((q) => q.y))
+    };
+  };
+  const neckArcsF = items.map((it) => (it.front ? neckArcOf(it.front) : null));
+  const neckArcsB = items.map((it) => (it.back ? neckArcOf(it.back) : null));
+  const hemArcsF = items.map((it) => (it.front ? hemArcOf(it.front) : null));
+  const hemArcsB = items.map((it) => (it.back ? hemArcOf(it.back) : null));
+  const nbF = unionBox(neckArcsF), nbB = unionBox(neckArcsB), hbF = unionBox(hemArcsF), hbB = unionBox(hemArcsB);
   const drawn = items.map((it, idx) => {
     if (!it.ok) return { value: it.value, label: it.label, ok: false, svg: "" };
     const clip = `v${idx}`;
@@ -760,11 +775,8 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       // Только область горловины (viewBox = окно показа) — это кладут на скетч по калибровке из мастерской
       const svgBand = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${win.x0} ${win.y0} ${win.x1 - win.x0} ${win.y1 - win.y0}" preserveAspectRatio="none"><path d="${path(p, 0, 0)}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
       // Только линия выреза (без плеч и пройм): её и кладут на скетч по калибровке
-      const neck = p && part === "top" ? neckArcOf(p) : null;
-      const nb = neck && neck.length ? {
-        x0: Math.min(...neck.map((q) => q.x)), y0: Math.min(...neck.map((q) => q.y)),
-        x1: Math.max(...neck.map((q) => q.x)), y1: Math.max(...neck.map((q) => q.y))
-      } : null;
+      const neck = p && part === "top" ? (piece === "back" ? neckArcsB[idx] : neckArcsF[idx]) : null;
+      const nb = neck && neck.length ? (piece === "back" ? nbB : nbF) : null;
       const svgNeck = neck && nb ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${nb.x0} ${nb.y0} ${Math.max(0.5, nb.x1 - nb.x0)} ${Math.max(0.5, nb.y1 - nb.y0)}" preserveAspectRatio="none"><path d="${neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ")}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
       // Линия низа (для «формы низа»): та же логика, но нижняя дуга
       const hem = p && part === "bottom" ? hemArcOf(p) : null;
@@ -776,21 +788,20 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
         Number(((q.x - hb.x0) / Math.max(1e-6, hb.x1 - hb.x0)).toFixed(4)),
         Number(((q.y - hb.y0) / Math.max(1e-6, hb.y1 - hb.y0)).toFixed(4))
       ]) : null;
+      const nbW = nb ? Math.max(1e-6, nb.x1 - nb.x0) : 1, nbH = nb ? Math.max(1e-6, nb.y1 - nb.y0) : 1;
       const neckPts = neck && nb ? neck.map((q) => [
-        Number(((q.x - nb.x0) / Math.max(1e-6, nb.x1 - nb.x0)).toFixed(4)),
-        Number(((q.y - nb.y0) / Math.max(1e-6, nb.y1 - nb.y0)).toFixed(4))
+        Number(((q.x - nb.x0) / nbW).toFixed(4)),
+        Number(((q.y - nb.y0) / nbH).toFixed(4))
       ]) : null;
       return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, hemPts, bbox: gb };
     }
     // Для «низа трусов» точки линии низа считаем и для переда, и для спинки
-    const hemOf = (pts) => {
-      const arc = pts ? hemArcOf(pts) : null;
-      if (!arc || arc.length < 2) return null;
-      const bx0 = Math.min(...arc.map((q) => q.x)), bx1 = Math.max(...arc.map((q) => q.x));
-      const by0 = Math.min(...arc.map((q) => q.y)), by1 = Math.max(...arc.map((q) => q.y));
+    const hemOf = (arc, box) => {
+      if (!arc || arc.length < 2 || !box) return null;
+      const bw = Math.max(1e-6, box.x1 - box.x0), bh = Math.max(1e-6, box.y1 - box.y0);
       return arc.map((q) => [
-        Number(((q.x - bx0) / Math.max(1e-6, bx1 - bx0)).toFixed(4)),
-        Number(((q.y - by0) / Math.max(1e-6, by1 - by0)).toFixed(4))
+        Number(((q.x - box.x0) / bw).toFixed(4)),
+        Number(((q.y - box.y0) / bh).toFixed(4))
       ]);
     };
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
@@ -799,7 +810,7 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S + ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
       + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
-    return { value: it.value, label: it.label, ok: true, svg, hemPts: hemOf(it.front), hemPtsBack: hemOf(it.back) };
+    return { value: it.value, label: it.label, ok: true, svg, hemPts: hemOf(hemArcsF[idx], hbF), hemPtsBack: hemOf(hemArcsB[idx], hbB) };
   });
   return { error: null, part, piece, items: drawn };
 }
