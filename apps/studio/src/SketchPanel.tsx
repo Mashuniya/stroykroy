@@ -204,7 +204,7 @@ function bandOf(pieces: { name: string; outline: { points: { x: number; y: numbe
   return { svg, aspect: h / w };
 }
 /** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
-function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; part: "top" | "bottom"; onChange: (c: CalibBox) => void }) {
+function CalibEditor({ src, w, h, cal, band, title, part, below, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; part: "top" | "bottom"; below?: boolean; onChange: (c: CalibBox) => void }) {
   const def = () => ({ x: Math.round(w * 0.22), y: Math.round(h * (part === "bottom" ? 0.68 : 0.02)), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) });
   const box = cal ?? def();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -218,20 +218,8 @@ function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: str
   };
   const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)), h: Math.max(4, Math.round(nw * band.aspect)) });
   const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
-  return (
-    <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
-      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина/высота — кнопками −/+, сдвиг — стрелками.</div>
-      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 420, overflow: "auto", border: "1px solid #e3ece7" }}>
-        <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
-          <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
-          <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
-            onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
-            onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
-            onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
-            <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
-          </div>
-        </div>
-      </div>
+  const controls = (
+    <div style={{ display: "grid", gap: 4 }}>
       <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
         <span>ширина:</span>
         <button style={btn} onClick={() => setW(box.w - 1)} title="уже на 1 px">−</button>
@@ -257,6 +245,24 @@ function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: str
         <span style={{ color: "#5a6b62" }}>x {Math.round(box.x)}, y {Math.round(box.y)}</span>
         <button style={btn} onClick={() => onChange(def())}>сбросить</button>
       </div>
+    </div>
+  );
+  return (
+    <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
+      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина/высота — кнопками −/+, сдвиг — стрелками.</div>
+      {!below && controls}
+      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 420, overflow: "auto", border: "1px solid #e3ece7" }}>
+        <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
+          <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
+          <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
+            onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
+            onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
+            onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
+            <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
+          </div>
+        </div>
+      </div>
+      {below && controls}
     </div>
   );
 }
@@ -589,7 +595,7 @@ export default function SketchPanel(props: {
                 onChange={(c) => onChange({ ...sketch, calib: c })} />
             )}
             {isBase && bandBottom && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа" part="bottom"
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа" part="bottom" below
                 onChange={(c) => onChange({ ...sketch, calibBottom: c })} />
             )}
             {!isBase && (
