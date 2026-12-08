@@ -782,13 +782,24 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
       ]) : null;
       return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, hemPts, bbox: gb };
     }
+    // Для «низа трусов» точки линии низа считаем и для переда, и для спинки
+    const hemOf = (pts) => {
+      const arc = pts ? hemArcOf(pts) : null;
+      if (!arc || arc.length < 2) return null;
+      const bx0 = Math.min(...arc.map((q) => q.x)), bx1 = Math.max(...arc.map((q) => q.x));
+      const by0 = Math.min(...arc.map((q) => q.y)), by1 = Math.max(...arc.map((q) => q.y));
+      return arc.map((q) => [
+        Number(((q.x - bx0) / Math.max(1e-6, bx1 - bx0)).toFixed(4)),
+        Number(((q.y - by0) / Math.max(1e-6, by1 - by0)).toFixed(4))
+      ]);
+    };
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
       + `<g clip-path="url(#${clip}a)"><path d="${path(it.front, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S + ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
       + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
-    return { value: it.value, label: it.label, ok: true, svg };
+    return { value: it.value, label: it.label, ok: true, svg, hemPts: hemOf(it.front), hemPtsBack: hemOf(it.back) };
   });
   return { error: null, part, piece, items: drawn };
 }

@@ -408,7 +408,7 @@
     if (!c || !c.hemPts) return null;
     var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
     var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
-    var pts = c.hemPts[String(val)];
+    var pts = (view === "back" && c.hemPtsBack ? c.hemPtsBack[String(val)] : c.hemPts[String(val)]);
     var sk = view === "back" ? (b.back || null) : b;
     return pts && sk && sk.calibBottom ? { pts: pts, calib: sk.calibBottom } : null;
   }
@@ -464,6 +464,18 @@
           if (!box) box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
           ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
           if (useCalib && box && neck.neckPts && neck.neckPts.length > 1) {
+            // Сначала стираем горловину, нарисованную на скетче (закрываем старую), потом рисуем новую
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.beginPath();
+            neck.neckPts.forEach(function (q, i) {
+              var X = box.x0 + q[0] * box.w, Y = box.y0 + q[1] * box.h;
+              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.lineWidth = 5;
+            ctx.stroke();
+            ctx.globalCompositeOperation = "source-over";
             // Линию выреза рисуем сами: толщина и цвет — как у рисунка (иначе растянутый SVG жирнее/зелёный)
             ctx.beginPath();
             neck.neckPts.forEach(function (q, i) {
@@ -1151,7 +1163,7 @@
       }).then(function (r) { return r.json(); }).then(function (j) {
         variantBusy[key] = false;
         if (!j || !j.ok) return;
-        var pics = {}, pieces = {}, bands = {}, necks = {}, neckPts = {}, hemPts = {};
+        var pics = {}, pieces = {}, bands = {}, necks = {}, neckPts = {}, hemPts = {}, hemPtsBack = {};
         (j.items || []).forEach(function (it) {
           if (!it || it.ok === false || !it.svg) return;
           var label = it.label && !/^вариант \d/.test(String(it.label)) ? String(it.label) : String(it.value);
@@ -1162,10 +1174,11 @@
           if (it.svgNeck) necks[String(it.value)] = String(it.svgNeck);
           if (it.neckPts) neckPts[String(it.value)] = it.neckPts;
           if (it.hemPts) hemPts[String(it.value)] = it.hemPts;
+          if (it.hemPtsBack) hemPtsBack[String(it.value)] = it.hemPtsBack;
         });
         if (!Object.keys(pics).length) return;
         var bbox = (j.items || []).filter(function (it) { return it && it.bbox; }).map(function (it) { return it.bbox; })[0] || null;
-        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, neckPts: neckPts, hemPts: hemPts, bbox: bbox };
+        variantCache[key] = { pics: pics, pieces: pieces, bands: bands, necks: necks, neckPts: neckPts, hemPts: hemPts, hemPtsBack: hemPtsBack, bbox: bbox };
         optionsSig = ""; // перерисовать блок опций уже с картинками
         syncOptions();
         if (typeof syncGallery === "function") syncGallery(); // и скетч — уже с линией горловины
