@@ -651,6 +651,42 @@ export function previewSvg(model, sel = {}, { prev = null } = {}) {
  * Картинки значений опции: для каждого значения строим чертёж и рисуем контур переда/спинки —
  * верх (горловины) или низ (форма низа). Так же показывает варианты панель «Рисунок» в мастерской.
  */
+
+/** Линия низа: короткая дуга между крайними боковыми точками нижней части детали. */
+function hemArcOf(pts) {
+  if (!pts || pts.length < 8) return null;
+  const ys = pts.map((q) => q.y), ymax = Math.max(...ys), ymin = Math.min(...ys);
+  const cut = ymax - (ymax - ymin) * 0.35;
+  let li = -1, ri = -1;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].y < cut) continue;
+    if (li < 0 || pts[i].x < pts[li].x) li = i;
+    if (ri < 0 || pts[i].x > pts[ri].x) ri = i;
+  }
+  if (li < 0 || ri < 0 || li === ri) return null;
+  const n = pts.length;
+  const arc = (i, j) => { const out = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(li, ri), B = arc(ri, li);
+  return A.length <= B.length ? A : B;
+}
+/** Вырез горловины: короткая дуга контура между двумя верхними точками (линия плеч). */
+function neckArcOf(pts) {
+  if (!pts || pts.length < 8) return null;
+  const n = pts.length;
+  let a = 0;
+  for (let i = 1; i < n; i++) if (pts[i].y < pts[a].y) a = i;
+  const xs = pts.map((q) => q.x), xmin = Math.min(...xs), xmax = Math.max(...xs);
+  let b = -1, bestY = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(pts[i].x - pts[a].x) < (xmax - xmin) * 0.15) continue;
+    if (pts[i].y < bestY) { bestY = pts[i].y; b = i; }
+  }
+  if (b < 0) return null;
+  const arc = (i, j) => { const out = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
+  const A = arc(a, b), B = arc(b, a);
+  return A.length <= B.length ? A : B;
+}
+
 export function variantThumbs(model, sel = {}, { option, piece = "front", part = "top", size = 84 } = {}) {
   const base = resolve(model, sel);
   const opt = optionList(base.ch, base.base, model).find((o) => o.name === option);
@@ -707,21 +743,63 @@ export function variantThumbs(model, sel = {}, { option, piece = "front", part =
   const cw = (win.x1 - win.x0) * k, ch = (win.y1 - win.y0) * k;
   const ox = Math.max(0, (S - cw) / 2), oy = Math.max(0, (S - ch) / 2);
   const path = (pts, dx, dy) => (pts ? pts.map((p, i) => `${i ? "L" : "M"}${(dx + (p.x - win.x0) * k).toFixed(1)} ${(dy + (p.y - win.y0) * k).toFixed(1)}`).join(" ") + "Z" : "");
+  // Общая рамка всех вариантов: по ней сайт накладывает линию горловины на скетч
+  // (viewBox = рамка детали, поэтому картинка ложится на силуэт один в один).
+  const gb = (() => {
+    const pts = lists.flat();
+    return { x0: Math.min(...pts.map((q) => q.x)), y0: Math.min(...pts.map((q) => q.y)), x1: Math.max(...pts.map((q) => q.x)), y1: Math.max(...pts.map((q) => q.y)) };
+  })();
   const drawn = items.map((it, idx) => {
     if (!it.ok) return { value: it.value, label: it.label, ok: false, svg: "" };
     const clip = `v${idx}`;
     if (!two) {
       const p = piece === "back" ? it.back : it.front;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><path d="${path(p, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-      return { value: it.value, label: it.label, ok: true, svg };
+      // Наложение на скетч: контур детали, обрезанный окном горловины/низа, в координатах детали
+      const svgPiece = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${gb.x0} ${gb.y0} ${gb.x1 - gb.x0} ${gb.y1 - gb.y0}" preserveAspectRatio="none"><clipPath id="${clip}w"><rect x="${win.x0}" y="${win.y0}" width="${win.x1 - win.x0}" height="${win.y1 - win.y0}"/></clipPath><path d="${path(p, 0, 0)}" clip-path="url(#${clip}w)" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      // Только область горловины (viewBox = окно показа) — это кладут на скетч по калибровке из мастерской
+      const svgBand = p ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${win.x0} ${win.y0} ${win.x1 - win.x0} ${win.y1 - win.y0}" preserveAspectRatio="none"><path d="${path(p, 0, 0)}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      // Только линия выреза (без плеч и пройм): её и кладут на скетч по калибровке
+      const neck = p && part === "top" ? neckArcOf(p) : null;
+      const nb = neck && neck.length ? {
+        x0: Math.min(...neck.map((q) => q.x)), y0: Math.min(...neck.map((q) => q.y)),
+        x1: Math.max(...neck.map((q) => q.x)), y1: Math.max(...neck.map((q) => q.y))
+      } : null;
+      const svgNeck = neck && nb ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${nb.x0} ${nb.y0} ${Math.max(0.5, nb.x1 - nb.x0)} ${Math.max(0.5, nb.y1 - nb.y0)}" preserveAspectRatio="none"><path d="${neck.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ")}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` : "";
+      // Линия низа (для «формы низа»): та же логика, но нижняя дуга
+      const hem = p && part === "bottom" ? hemArcOf(p) : null;
+      const hb = hem && hem.length ? {
+        x0: Math.min(...hem.map((q) => q.x)), y0: Math.min(...hem.map((q) => q.y)),
+        x1: Math.max(...hem.map((q) => q.x)), y1: Math.max(...hem.map((q) => q.y))
+      } : null;
+      const hemPts = hem && hb ? hem.map((q) => [
+        Number(((q.x - hb.x0) / Math.max(1e-6, hb.x1 - hb.x0)).toFixed(4)),
+        Number(((q.y - hb.y0) / Math.max(1e-6, hb.y1 - hb.y0)).toFixed(4))
+      ]) : null;
+      const neckPts = neck && nb ? neck.map((q) => [
+        Number(((q.x - nb.x0) / Math.max(1e-6, nb.x1 - nb.x0)).toFixed(4)),
+        Number(((q.y - nb.y0) / Math.max(1e-6, nb.y1 - nb.y0)).toFixed(4))
+      ]) : null;
+      return { value: it.value, label: it.label, ok: true, svg, svgPiece, svgBand, svgNeck, neckBox: nb, neckPts, hemPts, bbox: gb };
     }
+    // Для «низа трусов» точки линии низа считаем и для переда, и для спинки
+    const hemOf = (pts) => {
+      const arc = pts ? hemArcOf(pts) : null;
+      if (!arc || arc.length < 2) return null;
+      const bx0 = Math.min(...arc.map((q) => q.x)), bx1 = Math.max(...arc.map((q) => q.x));
+      const by0 = Math.min(...arc.map((q) => q.y)), by1 = Math.max(...arc.map((q) => q.y));
+      return arc.map((q) => [
+        Number(((q.x - bx0) / Math.max(1e-6, bx1 - bx0)).toFixed(4)),
+        Number(((q.y - by0) / Math.max(1e-6, by1 - by0)).toFixed(4))
+      ]);
+    };
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${S}" viewBox="0 0 ${W} ${S}">`
       + `<clipPath id="${clip}a"><rect width="${S}" height="${S - 10}"/></clipPath><clipPath id="${clip}b"><rect x="${S}" width="${S}" height="${S - 10}"/></clipPath>`
       + `<g clip-path="url(#${clip}a)"><path d="${path(it.front, ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<g clip-path="url(#${clip}b)"><path d="${path(it.back, S + ox, oy)}" fill="#eef4f0" stroke="#2f6f4f" stroke-width="1.6" stroke-linejoin="round"/></g>`
       + `<text x="4" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">перед</text>`
       + `<text x="${S + 4}" y="${S - 2}" font-size="8" font-family="sans-serif" fill="#7a8a80">спинка</text></svg>`;
-    return { value: it.value, label: it.label, ok: true, svg };
+    return { value: it.value, label: it.label, ok: true, svg, hemPts: hemOf(it.front), hemPtsBack: hemOf(it.back) };
   });
   return { error: null, part, piece, items: drawn };
 }
