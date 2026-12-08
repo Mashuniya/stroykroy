@@ -1,4 +1,4 @@
-import { useRef, useState, useMemo } from "react";
+import { useRef, useState, useMemo, useEffect } from "react";
 import { leko } from "@stroykroy/pattern-engine";
 import { sketchToDataUrl, svgToPngDataUrl, dataUrlKb } from "./shopPhoto.js";
 import type { Sketch, SketchPt, SketchVariant } from "./constructions.js";
@@ -204,8 +204,11 @@ function bandOf(pieces: { name: string; outline: { points: { x: number; y: numbe
   return { svg, aspect: h / w };
 }
 /** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
-function CalibEditor({ src, w, h, cal, band, title, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; onChange: (c: CalibBox) => void }) {
-  const box = cal ?? { x: Math.round(w * 0.22), y: Math.round(h * 0.02), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) };
+function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; part: "top" | "bottom"; onChange: (c: CalibBox) => void }) {
+  const def = () => ({ x: Math.round(w * 0.22), y: Math.round(h * (part === "bottom" ? 0.68 : 0.02)), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) });
+  const box = cal ?? def();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (part === "bottom" && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [part]);
   const url = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band.svg), [band.svg]);
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -241,9 +244,10 @@ function CalibEditor({ src, w, h, cal, band, title, onChange }: { src: string; w
         <button style={btn} onClick={() => nudge(0, -1)}>↑</button>
         <button style={btn} onClick={() => nudge(0, 1)}>↓</button>
         <span style={{ color: "#5a6b62" }}>x {Math.round(box.x)}, y {Math.round(box.y)}</span>
-        <button style={btn} onClick={() => onChange({ x: Math.round(w * 0.22), y: Math.round(h * 0.02), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) })}>сбросить</button>
+        <button style={btn} onClick={() => onChange(def())}>сбросить</button>
       </div>
-      <div ref={ref} style={{ position: "relative", maxWidth: 520, userSelect: "none" }}>
+      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 560, overflow: "auto", border: "1px solid #e3ece7" }}>
+      <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
         <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
         <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
           onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
@@ -251,6 +255,7 @@ function CalibEditor({ src, w, h, cal, band, title, onChange }: { src: string; w
           onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
           <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
         </div>
+      </div>
       </div>
     </div>
   );
@@ -580,11 +585,11 @@ export default function SketchPanel(props: {
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}
             {isBase && band && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band} title="горловины"
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band} title="горловины" part="top"
                 onChange={(c) => onChange({ ...sketch, calib: c })} />
             )}
             {isBase && bandBottom && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа"
+              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа" part="bottom"
                 onChange={(c) => onChange({ ...sketch, calibBottom: c })} />
             )}
             {!isBase && (
