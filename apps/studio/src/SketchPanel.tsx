@@ -220,7 +220,18 @@ function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: str
   const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
   return (
     <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
-      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина — кнопками −/+ (по 1 px), крупно — ползунком.</div>
+      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина/высота — кнопками −/+, сдвиг — стрелками.</div>
+      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 420, overflow: "auto", border: "1px solid #e3ece7" }}>
+        <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
+          <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
+          <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
+            onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
+            onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
+            onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
+            <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
+          </div>
+        </div>
+      </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
         <span>ширина:</span>
         <button style={btn} onClick={() => setW(box.w - 1)} title="уже на 1 px">−</button>
@@ -246,19 +257,7 @@ function CalibEditor({ src, w, h, cal, band, title, part, onChange }: { src: str
         <span style={{ color: "#5a6b62" }}>x {Math.round(box.x)}, y {Math.round(box.y)}</span>
         <button style={btn} onClick={() => onChange(def())}>сбросить</button>
       </div>
-      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 560, overflow: "auto", border: "1px solid #e3ece7" }}>
-      <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
-        <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
-        <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
-          onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
-          onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
-          onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
-          <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
-        </div>
-      </div>
-      </div>
     </div>
-  );
 }
 
 const btn = { fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" } as const;
