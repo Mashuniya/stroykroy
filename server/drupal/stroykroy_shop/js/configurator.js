@@ -491,6 +491,17 @@
           }
           if (hem) {
             var hb = { x0: hem.calib.x * W / sk.w, y0: hem.calib.y * H / sk.h, w: hem.calib.w * W / sk.w, h: hem.calib.h * H / sk.h };
+            // стираем линию низа, нарисованную на скетче, чтобы не было двух линий
+            ctx.globalCompositeOperation = "destination-out";
+            ctx.beginPath();
+            hem.pts.forEach(function (q, i) {
+              var X = hb.x0 + q[0] * hb.w, Y = hb.y0 + q[1] * hb.h;
+              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+            });
+            ctx.lineWidth = 5;
+            ctx.lineJoin = "round";
+            ctx.stroke();
+            ctx.globalCompositeOperation = "source-over";
             ctx.beginPath();
             hem.pts.forEach(function (q, i) {
               var X = hb.x0 + q[0] * hb.w, Y = hb.y0 + q[1] * hb.h;
