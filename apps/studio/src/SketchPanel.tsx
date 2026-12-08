@@ -216,7 +216,8 @@ function CalibEditor({ src, w, h, cal, band, title, part, below, onChange }: { s
     const r = ref.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width * w, y: (e.clientY - r.top) / r.height * h };
   };
-  const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)), h: Math.max(4, Math.round(nw * band.aspect)) });
+  // ширину меняем отдельно — высоту не трогаем (её подгоняют своим полем)
+  const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)) });
   const [step, setStep] = useState(5);
   const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
   const controls = (
