@@ -177,3 +177,66 @@ recipe_tracker, bootstrap_styles, bootstrap_layout_builder, gin (тема), gin_
     sudo -u www-data bin/drush state:set system.maintenance_mode 1 --input-format=integer
     ...
     sudo -u www-data bin/drush state:set system.maintenance_mode 0 --input-format=integer
+
+## 9. Обновление модулей 08.12.2026 (что сделано и на чём спотыкались)
+
+Обновили в рамках разрешённых версий (Kickstart не ломали):
+
+| Пакет | Было | Стало |
+|---|---|---|
+| drupal/metatag | 2.2.7 | 2.2.8 |
+| drupal/coffee | 2.0.1 | 2.0.2 |
+| drupal/advancedqueue | 1.7.0 | 1.8.0 |
+| drupal/layout_builder_restrictions | 3.0.6 | 3.0.9 |
+| drupal/smtp | 1.4.0 | 1.5.0 |
+| phpmailer/phpmailer | 6.12.0 | 7.5.0 |
+| drupal/section_library | 1.2.2 | 1.2.4 |
+| drupal/commerce (7 пакетов) | 3.3.14 | 3.4.0 |
+| drupal/field_group | 4.0.0 | 4.1.0 |
+
+Закрыто 10 советов безопасности: девять по `phpmailer` (ReDoS в `html2text()`, инъекция заголовков в MIME-частях
+и DKIM-полях; исправлено в 7.4.0) и один по `section_library` (CVE-2026-142422, XSS, SA-CONTRIB-2026-368;
+исправлено в 1.2.4 / 2.0.3). После обновления `composer audit` чист.
+
+**Не трогали мажорные (осознанно):** `symfony_mailer` 2.x и `mailer_transport` 2.x (Kickstart 5.1.0 требует `^1.2`),
+`better_exposed_filters` 8.x, `coder` 9.x, `layout_builder_operation_link` 3.x, `section_library` 2.x.
+
+### Грабли, на которые уже наступили (не повторять)
+
+1. **После `composer update` обязательно перезагрузить PHP-FPM**, иначе сайт отдаёт **500**:
+   веб-процесс держит в opcache старые классы. `drush` при этом работает (у него свой процесс), поэтому
+   диагностика уводит в сторону.
+   ```
+   sudo systemctl reload php8.3-fpm
+   ```
+2. **Страница режима обслуживания падала с 500** (`ThemeHandler::addTheme(): null given`): в `settings.php` стояло
+   `$settings['maintenance_theme'] = 'centarro_claro';`, а такой темы на сайте нет (осталась от Kickstart).
+   Исправлено на `stark`. Проверка: включить обслуживание → ждём **503**, снять → **200**.
+3. **`drush state:set` в Drush 12 понимает `--input-format`, а не `--input-type`** (с `--input-type` пишет,
+   что опции нет, и обслуживание не включается).
+4. **После обновления `smtp` изменились конфиги** `smtp.settings` (обновления 8007–8010) и появился `smtp.advanced` —
+   сразу `sudo -u www-data bin/drush config:export -y`, иначе `config:status` не пуст.
+5. **Долгий путь к «Не безопасно!»**: модуль Update показывает вердикт по своим закэшированным данным.
+   Чтобы не гоняться за призраком, сначала `composer audit`, потом:
+   ```
+   sudo -u www-data bin/drush php:eval '\Drupal::state()->delete("update.last_check"); \Drupal::state()->delete("update_available_releases");'
+   sudo -u www-data bin/drush cron
+   sudo -u www-data bin/drush core:requirements --severity=2
+   ```
+   Ошибок быть не должно; «Требуется обновление» (Warning) — это нормально, если остались мажорные версии.
+6. **Packagist из сети сервера отвечает через раз** (`curl error 28`). Лечится повтором `composer update`;
+   `packages.drupal.org` при этом доступен.
+
+### Порядок обновления (проверенный)
+
+    cd /var/www/stroykroy
+    sudo -u www-data bin/drush sql:dump | gzip > ~/db-before-upd-$(date +%F-%H%M).sql.gz
+    cp composer.json ~/composer.json.before-upd && cp composer.lock ~/composer.lock.before-upd
+    sudo -u www-data bin/drush state:set system.maintenance_mode 1 --input-format=integer
+    COMPOSER_ALLOW_SUPERUSER=1 php8.3 /usr/bin/composer update <пакеты> --with-dependencies --no-interaction
+    sudo systemctl reload php8.3-fpm
+    sudo -u www-data bin/drush updb -y
+    sudo -u www-data bin/drush cr
+    sudo -u www-data bin/drush config:export -y
+    sudo -u www-data bin/drush state:set system.maintenance_mode 0 --input-format=integer
+    # проверки: главная, каталог, товар, корзина, конфигуратор (POST /sk-api/api/preview), тестовое письмо, тестовый заказ
