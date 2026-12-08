@@ -217,6 +217,7 @@ function CalibEditor({ src, w, h, cal, band, title, part, below, onChange }: { s
     return { x: (e.clientX - r.left) / r.width * w, y: (e.clientY - r.top) / r.height * h };
   };
   const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)), h: Math.max(4, Math.round(nw * band.aspect)) });
+  const [step, setStep] = useState(5);
   const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
   const controls = (
     <div style={{ display: "grid", gap: 4 }}>
@@ -236,13 +237,20 @@ function CalibEditor({ src, w, h, cal, band, title, part, below, onChange }: { s
         <button style={btn} onClick={() => onChange({ ...box, h: box.h + 1 })} title="выше на 1 px">+</button>
         <span style={{ color: "#5a6b62" }}>сжать/растянуть по вертикали</span>
       </div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, flexWrap: "wrap" }}>
         <span>сдвиг:</span>
-        <button style={btn} onClick={() => nudge(-1, 0)}>←</button>
-        <button style={btn} onClick={() => nudge(1, 0)}>→</button>
-        <button style={btn} onClick={() => nudge(0, -1)}>↑</button>
-        <button style={btn} onClick={() => nudge(0, 1)}>↓</button>
-        <span style={{ color: "#5a6b62" }}>x {Math.round(box.x)}, y {Math.round(box.y)}</span>
+        <button style={btn} onClick={() => nudge(-step, 0)}>←</button>
+        <button style={btn} onClick={() => nudge(step, 0)}>→</button>
+        <button style={btn} onClick={() => nudge(0, -step)}>↑</button>
+        <button style={btn} onClick={() => nudge(0, step)}>↓</button>
+        <span style={{ color: "#5a6b62" }}>шаг</span>
+        {[1, 5, 10].map((v) => (
+          <button key={v} style={{ ...btn, fontWeight: step === v ? "bold" : "normal", background: step === v ? "#e3efe8" : undefined }} onClick={() => setStep(v)}>{v}</button>
+        ))}
+        <span style={{ color: "#5a6b62" }}>x</span>
+        <input type="number" value={Math.round(box.x)} style={{ width: 56 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, x: Math.round(v) }); }} />
+        <span style={{ color: "#5a6b62" }}>y</span>
+        <input type="number" value={Math.round(box.y)} style={{ width: 56 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, y: Math.round(v) }); }} />
         <button style={btn} onClick={() => onChange(def())}>сбросить</button>
       </div>
     </div>
