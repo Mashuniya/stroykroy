@@ -138,14 +138,24 @@ function stroykroy_shop_add_to_cart_validate(array &$form, \Drupal\Core\Form\For
     $form_state->setErrorByName('sk_selection', $why !== '' ? $why : t('Не удалось построить чертёж для выбранных параметров. Мы уже знаем об ошибке и исправляем её. Попробуйте другие параметры или загляните позже.'));
     return;
   }
-  $record = json_encode(['model' => $model, 'selection' => $checked['selection'], 'summary' => $checked['summary']], JSON_UNESCAPED_UNICODE);
-  // Ровно такие же лекала уже лежат в корзине — второй раз добавлять незачем
+  $mine = _stroykroy_shop_selection_key($model, $checked['selection']);
+  // Ровно такие же лекала уже лежат в корзине — второй раз добавлять незачем.
+  // Сравниваем «по смыслу»: порядок ключей и шум в дробных (1.0639999999999983 против 1.064) не важны.
   foreach ($product->getStores() as $store) {
     $cart = \Drupal::service('commerce_cart.cart_provider')->getCart('default', $store);
     foreach ($cart ? $cart->getItems() : [] as $existing) {
-      if ($existing->hasField('field_sk_selection') && (string) $existing->get('field_sk_selection')->value === $record
-        && (int) $existing->getPurchasedEntityId() === (int) $variation->id()) {
-        $form_state->setErrorByName('sk_selection', t('Лекала с такими параметрами уже в корзине.'));
+      if (!$existing->hasField('field_sk_selection') || $existing->get('field_sk_selection')->isEmpty()) {
+        continue;
+      }
+      if ((int) $existing->getPurchasedEntityId() !== (int) $variation->id()) {
+        continue;
+      }
+      $saved = json_decode((string) $existing->get('field_sk_selection')->value, TRUE);
+      if (!is_array($saved)) {
+        continue;
+      }
+      if (_stroykroy_shop_selection_key((string) ($saved['model'] ?? ''), $saved['selection'] ?? []) === $mine) {
+        $form_state->setErrorByName('sk_selection', t('Лекала с такими параметрами уже в корзине — количество не нужно, лекала цифровые. Измените параметры, если нужен другой вариант.'));
         return;
       }
     }
@@ -330,4 +340,29 @@ function stroykroy_shop_cron() {
   }
   \Drupal::state()->set('stroykroy_shop.files_retry_fails', $fails);
   \Drupal::state()->set('stroykroy_shop.files_retry_last', $now);
+}
+
+/**
+ * Отпечаток выбора покупателя для сравнения позиций корзины: порядок ключей и шум в дробных не важны.
+ * Без этого один и тот же выбор добавлялся в корзину второй раз: JSON собирался чуть иначе
+ * (прибавка приходила как 1.0639999999999983, а не 1.064), строка сравнения не совпадала.
+ */
+function _stroykroy_shop_selection_key(string $model, $selection): string {
+  $norm = function ($v) use (&$norm) {
+    if (is_array($v)) {
+      $out = [];
+      foreach ($v as $k => $x) {
+        $out[$k] = $norm($x);
+      }
+      if ($out && array_keys($out) !== range(0, count($out) - 1)) {
+        ksort($out);
+      }
+      return $out;
+    }
+    if (is_float($v)) {
+      return round($v, 3);
+    }
+    return $v;
+  };
+  return json_encode([$model, $norm($selection)], JSON_UNESCAPED_UNICODE);
 }

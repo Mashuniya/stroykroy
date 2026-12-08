@@ -1,4 +1,4 @@
-﻿// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
+// Ядро конфигуратора: по файлу модели и выбору покупателя строит чертёж-образец.
 // Скрипты построения никогда не покидают сервер: наружу уходят только поля формы и картинка с водяным знаком.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -521,7 +521,7 @@ export function diagnose(model, sel = {}, resolved = null) {
 export function checkSelection(model, sel = {}) {
   const r = resolve(model, sel);
   const failures = buildFailures(r);
-  const ru = (n) => String(n).replace(".", ","); // по-русски: запятая в дробных
+  const ru = (n) => String(round1(n)).replace(".", ","); // по-русски: запятая; 1 мм точности, без 1.0639999999999983
   const f = r.figure;
   const parts = [f ? `размер ${f.id}` : `рост ${r.height}, ОГ ${r.bust}, свои мерки`];
   // что покупатель изменил: прибавки со своим значением и опции не по умолчанию — чтобы строки в корзине отличались
