@@ -155,127 +155,6 @@ function PointEditor({ src, w, h, items, onSet }: {
 }
 
 
-type CalibBox = { x: number; y: number; w: number; h: number };
-/** Линия выреза: короткая дуга контура между двумя верхними точками (линия плеч). */
-function neckArcOf(pts: { x: number; y: number }[]): { x: number; y: number }[] | null {
-  if (!pts || pts.length < 8) return null;
-  const n = pts.length;
-  let a = 0;
-  for (let i = 1; i < n; i++) if (pts[i].y < pts[a].y) a = i;
-  const xs = pts.map((q) => q.x), xmin = Math.min(...xs), xmax = Math.max(...xs);
-  let b = -1, bestY = Infinity;
-  for (let i = 0; i < n; i++) {
-    if (Math.abs(pts[i].x - pts[a].x) < (xmax - xmin) * 0.15) continue;
-    if (pts[i].y < bestY) { bestY = pts[i].y; b = i; }
-  }
-  if (b < 0) return null;
-  const arc = (i: number, j: number) => { const out: { x: number; y: number }[] = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
-  const A = arc(a, b), B = arc(b, a);
-  return A.length <= B.length ? A : B;
-}
-/** Линия низа: короткая дуга между крайними боковыми точками нижней части детали. */
-function hemArcOf(pts: { x: number; y: number }[]): { x: number; y: number }[] | null {
-  if (!pts || pts.length < 8) return null;
-  const ys = pts.map((q) => q.y), ymax = Math.max(...ys), ymin = Math.min(...ys);
-  const cut = ymax - (ymax - ymin) * 0.35;
-  let li = -1, ri = -1;
-  for (let i = 0; i < pts.length; i++) {
-    if (pts[i].y < cut) continue;
-    if (li < 0 || pts[i].x < pts[li].x) li = i;
-    if (ri < 0 || pts[i].x > pts[ri].x) ri = i;
-  }
-  if (li < 0 || ri < 0 || li === ri) return null;
-  const n = pts.length;
-  const arc = (i: number, j: number) => { const out: { x: number; y: number }[] = []; for (let k = i; ; k = (k + 1) % n) { out.push(pts[k]); if (k === j) break; } return out; };
-  const A = arc(li, ri), B = arc(ri, li);
-  return A.length <= B.length ? A : B;
-}
-/** Линия выреза/низа в её координатах: SVG для наложения и пропорции. */
-function bandOf(pieces: { name: string; outline: { points: { x: number; y: number }[] } }[] | null | undefined, part: "top" | "bottom" = "top"): { svg: string; aspect: number } | null {
-  const SKIP = /обтачк|планк|карман|подзор|facing|pocket|placket|воротн|collar|рукав|sleeve|пояс|waistband|манжет|cuff/i;
-  const pc = (pieces || []).find((p) => /перед|front/i.test(p.name) && !SKIP.test(p.name));
-  const line = pc ? (part === "top" ? neckArcOf(pc.outline.points) : hemArcOf(pc.outline.points)) : null;
-  if (!line || line.length < 2) return null;
-  const xs = line.map((q) => q.x), ys = line.map((q) => q.y);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
-  const w = Math.max(0.5, x1 - x0), h = Math.max(0.5, y1 - y0);
-  const d = line.map((q, i) => (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1)).join(" ");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#2f6f4f" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
-  return { svg, aspect: h / w };
-}
-/** Калибровка: контур горловины тащат мышью по рисунку, ширина — ползунком; сайт накладывает по этому прямоугольнику. */
-function CalibEditor({ src, w, h, cal, band, title, part, below, onChange }: { src: string; w: number; h: number; cal?: CalibBox; band: { svg: string; aspect: number }; title: string; part: "top" | "bottom"; below?: boolean; onChange: (c: CalibBox) => void }) {
-  const def = () => ({ x: Math.round(w * 0.22), y: Math.round(h * (part === "bottom" ? 0.68 : 0.02)), w: Math.round(w * 0.56), h: Math.round(w * 0.56 * band.aspect) });
-  const box = cal ?? def();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (part === "bottom" && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [part]);
-  const url = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band.svg), [band.svg]);
-  const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const toBox = (e: React.MouseEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width * w, y: (e.clientY - r.top) / r.height * h };
-  };
-  // ширину меняем отдельно — высоту не трогаем (её подгоняют своим полем)
-  const setW = (nw: number) => onChange({ ...box, w: Math.max(4, Math.round(nw)) });
-  const [step, setStep] = useState(5);
-  const nudge = (dx: number, dy: number) => onChange({ ...box, x: box.x + dx, y: box.y + dy });
-  const controls = (
-    <div style={{ display: "grid", gap: 4 }}>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
-        <span>ширина:</span>
-        <button style={btn} onClick={() => setW(box.w - 1)} title="уже на 1 px">−</button>
-        <input type="number" value={box.w} style={{ width: 64 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setW(v); }} />
-        <button style={btn} onClick={() => setW(box.w + 1)} title="шире на 1 px">+</button>
-        <span style={{ color: "#5a6b62" }}>{Math.round(box.w / w * 100)}%</span>
-        <input type="range" min={10} max={400} value={Math.min(400, Math.round(box.w / w * 100))}
-          onChange={(e) => setW(w * Number(e.target.value) / 100)} style={{ flex: 1, minWidth: 80 }} title="крупно: 10…400%" />
-      </div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
-        <span>высота:</span>
-        <button style={btn} onClick={() => onChange({ ...box, h: Math.max(4, box.h - 1) })} title="ниже на 1 px">−</button>
-        <input type="number" value={box.h} style={{ width: 64 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, h: Math.max(4, Math.round(v)) }); }} />
-        <button style={btn} onClick={() => onChange({ ...box, h: box.h + 1 })} title="выше на 1 px">+</button>
-        <span style={{ color: "#5a6b62" }}>сжать/растянуть по вертикали</span>
-      </div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, flexWrap: "wrap" }}>
-        <span>сдвиг:</span>
-        <button style={btn} onClick={() => nudge(-step, 0)}>←</button>
-        <button style={btn} onClick={() => nudge(step, 0)}>→</button>
-        <button style={btn} onClick={() => nudge(0, -step)}>↑</button>
-        <button style={btn} onClick={() => nudge(0, step)}>↓</button>
-        <span style={{ color: "#5a6b62" }}>шаг</span>
-        {[1, 5, 10].map((v) => (
-          <button key={v} style={{ ...btn, fontWeight: step === v ? "bold" : "normal", background: step === v ? "#e3efe8" : undefined }} onClick={() => setStep(v)}>{v}</button>
-        ))}
-        <span style={{ color: "#5a6b62" }}>x</span>
-        <input type="number" value={Math.round(box.x)} style={{ width: 56 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, x: Math.round(v) }); }} />
-        <span style={{ color: "#5a6b62" }}>y</span>
-        <input type="number" value={Math.round(box.y)} style={{ width: 56 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange({ ...box, y: Math.round(v) }); }} />
-        <button style={btn} onClick={() => onChange(def())}>сбросить</button>
-      </div>
-    </div>
-  );
-  return (
-    <div data-calib style={{ display: "grid", gap: 4, border: "1px solid #cfe0d6", borderRadius: 4, padding: 6 }}>
-      <div style={{ fontSize: 11, color: "#2f6f4f" }}>Калибровка {title}: перетащи контур на рисунке; ширина/высота — кнопками −/+, сдвиг — стрелками.</div>
-      {!below && controls}
-      <div ref={scrollRef} style={{ maxWidth: 520, maxHeight: 420, overflow: "auto", border: "1px solid #e3ece7" }}>
-        <div ref={ref} style={{ position: "relative", width: "100%", userSelect: "none" }}>
-          <img src={src} alt="" draggable={false} style={{ width: "100%", display: "block" }} />
-          <div style={{ position: "absolute", left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`, width: `${box.w / w * 100}%`, height: `${box.h / h * 100}%`, cursor: "grab", outline: "1px dashed #2f6f4f" }}
-            onMouseDown={(e) => { e.preventDefault(); const q = toBox(e); drag.current = { dx: q.x - box.x, dy: q.y - box.y }; }}
-            onMouseMove={(e) => { if (!drag.current) return; const q = toBox(e); onChange({ ...box, x: Math.round(q.x - drag.current.dx), y: Math.round(q.y - drag.current.dy) }); }}
-            onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}>
-            <img src={url} alt="" draggable={false} style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
-          </div>
-        </div>
-      </div>
-      {below && controls}
-    </div>
-  );
-}
-
 const btn = { fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" } as const;
 
 /**
@@ -461,8 +340,6 @@ export default function SketchPanel(props: {
     onChange({ ...sketch, variants: { ...(sketch.variants ?? {}), [key]: { ...v, points: pts } } });
   };
 
-  const band = isBase && buildPieces ? bandOf(buildPieces() as never, "top") : null;
-  const bandBottom = isBase && buildPieces ? bandOf(buildPieces() as never, "bottom") : null;
   const baseItems = roles.flatMap((r) => baseNames(r.kind).map((n, i) => ({ key: `${r.kind}:${i}`, label: `${r.title}: ${n}`, pt: sketch?.anchors?.[r.kind]?.[i] ?? null })));
   const setBasePoint = (key: string, pt: SketchPt) => {
     if (!sketch) return;
@@ -599,14 +476,6 @@ export default function SketchPanel(props: {
             {isBase
               ? <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={baseItems} onSet={setBasePoint} />
               : <PointEditor src={sketch.src} w={sketch.w} h={sketch.h} items={elItems} onSet={setElPoint} />}
-            {isBase && band && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calib} band={band} title="горловины" part="top"
-                onChange={(c) => onChange({ ...sketch, calib: c })} />
-            )}
-            {isBase && bandBottom && (
-              <CalibEditor src={sketch.src} w={sketch.w} h={sketch.h} cal={sketch.calibBottom} band={bandBottom} title="низа" part="bottom" below
-                onChange={(c) => onChange({ ...sketch, calibBottom: c })} />
-            )}
             {!isBase && (
               <label><input type="checkbox" checked={!!sketch.behind} onChange={(e) => onChange({ ...sketch, behind: e.target.checked })} /> рисовать под основой (например, капюшон сзади)</label>
             )}

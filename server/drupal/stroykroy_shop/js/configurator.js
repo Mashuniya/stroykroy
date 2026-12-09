@@ -360,71 +360,15 @@
     });
     return layers;
   }
-  // -------- выбранная горловина (или низ) на скетче: движок отдаёт контур детали в её координатах,
-  // а мы растягиваем его на силуэт скетча (альфа-рамку картинки) и рисуем поверх основы
-  var alphaBoxCache = {};
-  function alphaBoxOf(src, im, w, h) {
-    if (alphaBoxCache[src]) return alphaBoxCache[src];
-    try {
-      var cw = 300, ch = Math.max(1, Math.round(300 * im.naturalHeight / im.naturalWidth));
-      var c = document.createElement("canvas"); c.width = cw; c.height = ch;
-      var x = c.getContext("2d"); x.drawImage(im, 0, 0, cw, ch);
-      var d = x.getImageData(0, 0, cw, ch).data;
-      var mnX = cw, mnY = ch, mxX = -1, mxY = -1;
-      for (var yy = 0; yy < ch; yy++) for (var xx = 0; xx < cw; xx++) {
-        if (d[(yy * cw + xx) * 4 + 3] > 8) { if (xx < mnX) mnX = xx; if (xx > mxX) mxX = xx; if (yy < mnY) mnY = yy; if (yy > mxY) mxY = yy; }
-      }
-      if (mxX < 0) { alphaBoxCache[src] = null; return null; }
-      var box = { x0: mnX / cw * w, y0: mnY / ch * h, w: (mxX - mnX + 1) / cw * w, h: (mxY - mnY + 1) / ch * h };
-      alphaBoxCache[src] = box; return box;
-    } catch (e) { alphaBoxCache[src] = null; return null; }
-  }
-  // какой контур рисовать поверх скетча для текущего вида и значения опции
-  function neckOverlay(view) {
-    var b = cfg.sketch; if (!b) return null;
-    var name = (view === "back" ? (b.back && b.back.variantOption) : b.variantOption) || (view === "back" ? "opt_6" : "opt_5");
-    if (!VARIANT_OPTIONS[name]) return null;
-    var c = variantCache[String(cfg.model || "") + "|" + name];
-    if (!c || !c.pieces) return null;
-    var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
-    var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
-    var svg = c.pieces[String(val)];
-    var band = c.bands && c.bands[String(val)];
-    var neck = c.necks && c.necks[String(val)];
-    return svg ? {
-      url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg),
-      bandUrl: band ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(band) : null,
-      neckUrl: neck ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(neck) : null,
-      neckPts: c.neckPts && c.neckPts[String(val)] ? c.neckPts[String(val)] : null,
-      bbox: c.bbox
-    } : null;
-  }
-  // линия низа (форма трусов/низа) для текущего значения opt_31
-  function hemOverlay(view) {
-    var b = cfg.sketch; if (!b) return null;
-    var name = "opt_31";
-    if (!VARIANT_OPTIONS[name]) return null;
-    var c = variantCache[String(cfg.model || "") + "|" + name];
-    if (!c || !c.hemPts) return null;
-    var o = (form ? form.options || [] : []).filter(function (x) { return x.name === name; })[0];
-    var val = o ? o.value : (sel.options ? sel.options[name] : undefined);
-    var pts = (view === "back" && c.hemPtsBack ? c.hemPtsBack[String(val)] : c.hemPts[String(val)]);
-    var sk = view === "back" ? (b.back || null) : b;
-    return pts && sk && sk.calibBottom ? { pts: pts, calib: sk.calibBottom } : null;
-  }
   var sketchCache = {}; // view → { sig, url }
   function renderSketch(view, done) {
     var sk = baseView(view);
     var layers = sketchLayers(view);
     if (!layers) { sketchCache[view] = null; return done(null); }
     var patch = sk.patch || null;
-    var neck = neckOverlay(view);
-    var useCalib = !!(sk.calib && sk.calib.w > 0 && sk.calib.h > 0 && neck && neck.neckUrl);
-    var neckSrc = neck ? (useCalib ? neck.neckUrl : neck.url) : null;
-    var hem = hemOverlay(view);
-    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + (neckSrc || '') + '|' + (hem ? 'h' + hem.pts.length + hem.calib.x : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
+    var sig = sk.src + '|' + (patch ? patch.src : '') + '|' + layers.map(function (l) { return l.src + l.m.join(','); }).join('|');
     if (sketchCache[view] && sketchCache[view].sig === sig) return done(sketchCache[view].url);
-    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(neckSrc ? [neckSrc] : []).concat(layers.map(function (l) { return l.src; }));
+    var todo = [sk.src].concat(patch ? [patch.src] : []).concat(layers.map(function (l) { return l.src; }));
     var left = todo.length;
     todo.forEach(function (u) {
       loadImg(u, function () {
@@ -452,67 +396,6 @@
         }
         layers.filter(function (l) { return l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         draw(sk.src, W, H, null);
-        // выбранная горловина/низ: контур детали растягиваем на силуэт скетча
-        if (neck) {
-          var nim = sketchImgs[neckSrc] && sketchImgs[neckSrc].img;
-          var box = null, cal = sk.anchors && sk.anchors.neck;
-          if (useCalib) {
-            // Калибровка из мастерской: прямоугольник на рисунке, куда положить область горловины
-            var cb = sk.calib;
-            box = { x0: cb.x * W / sk.w, y0: cb.y * H / sk.h, w: cb.w * W / sk.w, h: cb.h * H / sk.h };
-          }
-          if (!box) box = alphaBoxOf(sk.src, sketchImgs[sk.src].img, W, H);
-          ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
-          if (useCalib && box && neck.neckPts && neck.neckPts.length > 1) {
-            // Сначала стираем горловину, нарисованную на скетче (закрываем старую), потом рисуем новую
-            ctx.globalCompositeOperation = "destination-out";
-            ctx.beginPath();
-            neck.neckPts.forEach(function (q, i) {
-              var X = box.x0 + q[0] * box.w, Y = box.y0 + q[1] * box.h;
-              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
-            });
-            ctx.closePath();
-            ctx.fill();
-            ctx.lineWidth = 5;
-            ctx.stroke();
-            ctx.globalCompositeOperation = "source-over";
-            // Линию выреза рисуем сами: толщина и цвет — как у рисунка (иначе растянутый SVG жирнее/зелёный)
-            ctx.beginPath();
-            neck.neckPts.forEach(function (q, i) {
-              var X = box.x0 + q[0] * box.w, Y = box.y0 + q[1] * box.h;
-              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
-            });
-            ctx.strokeStyle = "#333";
-            ctx.lineWidth = 1;
-            ctx.lineJoin = "round";
-            ctx.stroke();
-          } else if (box && nim && nim.naturalWidth) {
-            ctx.drawImage(nim, box.x0, box.y0, box.w, box.h);
-          }
-          if (hem) {
-            var hb = { x0: hem.calib.x * W / sk.w, y0: hem.calib.y * H / sk.h, w: hem.calib.w * W / sk.w, h: hem.calib.h * H / sk.h };
-            // стираем линию низа, нарисованную на скетче, чтобы не было двух линий
-            ctx.globalCompositeOperation = "destination-out";
-            ctx.beginPath();
-            hem.pts.forEach(function (q, i) {
-              var X = hb.x0 + q[0] * hb.w, Y = hb.y0 + q[1] * hb.h;
-              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
-            });
-            ctx.lineWidth = 5;
-            ctx.lineJoin = "round";
-            ctx.stroke();
-            ctx.globalCompositeOperation = "source-over";
-            ctx.beginPath();
-            hem.pts.forEach(function (q, i) {
-              var X = hb.x0 + q[0] * hb.w, Y = hb.y0 + q[1] * hb.h;
-              if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
-            });
-            ctx.strokeStyle = "#333";
-            ctx.lineWidth = 1;
-            ctx.lineJoin = "round";
-            ctx.stroke();
-          }
-        }
         if (patch) draw(patch.src, patch.w || W, patch.h || H, null);
         layers.filter(function (l) { return !l.behind; }).forEach(function (l) { draw(l.src, l.w, l.h, l.m); });
         var url = null;
