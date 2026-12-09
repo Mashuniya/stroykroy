@@ -1509,8 +1509,15 @@ export default function App() {
       setAllowV((prev) => ({ ...prev, [base.id]: Object.fromEntries(o.allowances.map((a) => [a.code, a.value])) }));
       if (o.seam !== null) { if (o.seam > 0) { setSeamCustom(o.seam); setShowAllowance(true); } else setShowAllowance(false); }
       const keys = Object.keys(o.measures);
-      if (keys.length) {
-        // набор мерок другой (детский размер, а на экране женский) — берём сохранённый целиком: иначе изделие построится не в своём размере
+      // Модель помнит типовую фигуру: мерки берём из базы размерных признаков, а сохранённые
+      // значения лишь уточняют. Иначе недостающие коды (рост/обхват груди) оставались от прошлой
+      // фигуры — и изделие строилось «бочкой» (обхват груди чужой, талия своя).
+      const fig = o.figureId ? getStandardFigure(o.figureId) : null;
+      if (fig) {
+        setM({ ...fig.measurements, ...o.measures } as unknown as Measurements);
+        setGirths("full");
+        setBody({ height: fig.height, bust: fig.bust });
+      } else if (keys.length) {
         const cur = M as unknown as Record<string, number>;
         const next = keys.every((k) => k in cur) ? { ...cur, ...o.measures } : { ...o.measures };
         setM(next as unknown as Measurements); setGirths("full");
