@@ -1159,7 +1159,10 @@ export default function App() {
       if (!out.opt_6 || !out.opt_6.length) out.opt_6 = [101];
       return out;
     };
-    const bases = constructions.filter((c) => (c.kind ?? "base") === "base" && c.category);
+    // Витрина сайта — только сохранённые модели (вкладка «Модели»). Изделия-конструкции на сайт больше не уходят:
+    // они остаются в мастерской как основа для моделей и элементов. Старые товары с сайта убираются при импорте
+    // (чего нет в файле — то скрывается с витрины).
+    const bases: SavedConstruction[] = [];
     const products = bases.map((b) => {
       const elements: Record<string, { id: string; name: string; script: string; photos: string[]; sketch: unknown }[]> = {};
       // у готового изделия элементы публикуются, только если каталог явно их перечислил (рукав свитшота): для рисунка и сборки
@@ -1239,7 +1242,7 @@ export default function App() {
     const pubModels = modelProducts.filter((p) => p.shop.forSale);
     // Сохранённые модели, у которых не нашлась основа (её нет в папке алгоритмов): такие в файл не попадут
     const lostModels = models.filter((m) => !constructions.some((c) => (c.kind ?? "base") === "base" && c.name === m.baseCode)).map((m) => m.code);
-    if (products.length === 0 && pubModels.length === 0) { window.alert("В каталог попадают модели, у которых указана категория (блок «В каталоге» на вкладке «Скрипт»), и сохранённые модели с галочкой «В каталог на сайте»." + (lostModels.length ? " Не найдена основа у моделей: " + lostModels.join(", ") + "." : "")); return; }
+    if (pubModels.length === 0) { window.alert("В каталог попадают только сохранённые модели (вкладка «Модели») с галочкой «В каталог на сайте»." + (lostModels.length ? " Не найдена основа у моделей: " + lostModels.join(", ") + "." : "")); return; }
     // Модели, выставленные в магазин, но без цены или описания: файл всё равно сохраняем, но предупреждаем
     const incomplete = [...products, ...pubModels].filter((p) => p.shop.forSale && (!p.shop.price || !p.shop.description.trim() || p.shop.photos.length === 0));
     const blob = new Blob([JSON.stringify({ format: "stroykroy-catalog", version: 4, exportedAt: new Date().toISOString(), products, models: modelProducts }, null, 1)], { type: "application/json" });
@@ -1249,7 +1252,7 @@ export default function App() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     const notSale = products.filter((p) => !p.shop.forSale);
-    setModalText(`Файл каталога: изделий ${products.length}, сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.id).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : "") + (lostModels.length ? `\n\nНе найдена основа у моделей: ${lostModels.join(", ")} — в файл не попали.` : ""));
+    setModalText(`Файл каталога: сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.id).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : "") + (lostModels.length ? `\n\nНе найдена основа у моделей: ${lostModels.join(", ")} — в файл не попали.` : ""));
   }
   // Опции для правой полоски: свои + опции подключённых элементов (у каждой группы свой владелец — id построения)
   const optionGroups = useMemo(() => {
