@@ -618,11 +618,113 @@
     els.changed = h('div', { class: 'sk-cfg__changed', style: 'display:none' });
     right.appendChild(els.changed);
     right.appendChild(h('div', { class: 'sk-cfg__note', text: 'Лекала строятся по вашим меркам: после оплаты вы получите файлы PDF (для печати на A4, A3, A0 и в натуральную величину) и DXF (в том числе в формате AAMA).' }));
+    els.debugHint = h('div', { class: 'sk-cfg__note', style: 'opacity:.72', text: 'Клавиша H — все параметры выбора: название модели, алгоритмы, мерки, опции, прибавки и припуски. Удобно, чтобы повторить вариант в мастерской и найти причину ошибки.' });
+    right.appendChild(els.debugHint);
     els.preview = right;
     twoCols(right, gal);
     buildMobileBar();
     widen();
   }
+
+  /* ---------- H: все параметры выбора — чтобы повторить вариант в мастерской и найти причину ошибки ---------- */
+  function debugText() {
+    if (!form) return 'Данные чертежа ещё не получены: дождитесь, пока построится образец.';
+    var f = form, L = [];
+    var baseCode = String(f.id || cfg.model || '').replace(/_\d+$/, '');
+    L.push('Модель: ' + (f.title || '') + '   (код ' + (f.id || cfg.model || '') + ', основа ' + baseCode + ')');
+    L.push('Режим: ' + (f.mode === 'ready' ? 'готовое изделие' : 'конструктор') + ' · ' + (f.figure ? 'размер ' + f.figure : 'рост ' + f.height + ', ОГ ' + f.bust) + ' · припуск на швы: ' + f.seam + ' см');
+    L.push('Страница: ' + location.href);
+    L.push('');
+    L.push('Алгоритмы (подключённые элементы):');
+    var chosen = (f.elements || []).filter(function (e) { return e.selected; });
+    if (!chosen.length) L.push('  без элементов');
+    chosen.forEach(function (e) {
+      var c = (e.choices || []).filter(function (x) { return x.id === e.selected; })[0];
+      L.push('  ' + e.title + ': ' + (c ? c.name : e.selected));
+    });
+    (f.fixedElements || []).forEach(function (x) { L.push('  ' + x.kind + ': ' + x.selected + ' (задан каталогом)'); });
+    L.push('');
+    L.push('Параметры (как в мастерской):');
+    (f.options || []).forEach(function (o) {
+      var lb = '';
+      if (o.values) {
+        var v = o.values.filter(function (x) { return String(x.value) === String(o.value); })[0];
+        if (v && v.label) lb = '   // ' + v.label;
+      }
+      if (o.usable === false) lb += '   // сейчас не влияет на чертёж';
+      var nm = String(o.name).indexOf('opt_') === 0 ? 'пар_' + String(o.name).slice(4) : o.name;
+      L.push('  ' + nm + ' = ' + o.value + lb);
+    });
+    (f.easeList || []).forEach(function (e) {
+      if (e.value === null || e.value === undefined) return;
+      var def = (e.default === null || e.default === undefined) ? '—' : e.default;
+      L.push('  ' + e.name + ' = ' + e.value + '   // ' + (e.title || '') + (e.unit ? ', ' + e.unit : '') + ' (по умолчанию ' + def + ')');
+    });
+    L.push('');
+    L.push('Мерки:');
+    (f.measurements || []).forEach(function (m) { L.push('  ' + m.key + ' = ' + m.value + '   // ' + m.name); });
+    L.push('');
+    L.push('Припуски:');
+    (f.allowances || []).forEach(function (a) { L.push('  ' + a.name + ' = ' + a.value + '   // ' + a.title + ' (по умолчанию ' + a.default + ', максимум ' + a.max + ')'); });
+    if ((f.specs || []).length) {
+      L.push('');
+      L.push('Размеры готового изделия:');
+      f.specs.forEach(function (s) { L.push('  ' + s.title + ': ' + s.value + (s.unit ? ' ' + s.unit : '')); });
+    }
+    L.push('');
+    L.push('Выбор, который сайт отправляет движку (JSON):');
+    try { L.push(JSON.stringify(sel, null, 1)); } catch (e) { L.push('(не удалось сериализовать)'); }
+    return L.join('\n');
+  }
+  var debugBox = null;
+  function closeDebug() {
+    if (debugBox && debugBox.parentNode) debugBox.parentNode.removeChild(debugBox);
+    debugBox = null;
+  }
+  function openDebug() {
+    closeDebug();
+    var wrap = h('div', { role: 'dialog', 'aria-label': 'Все параметры выбора' });
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(20,28,24,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+    var box = h('div', {});
+    box.style.cssText = 'background:#fff;border-radius:10px;max-width:980px;width:100%;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.35)';
+    var head = h('div', { text: 'Все параметры выбора (H) — скопируйте и повторите в мастерской' });
+    head.style.cssText = 'padding:12px 16px;border-bottom:1px solid #e3e8e5;font:600 14px/1.3 Arial,sans-serif;color:#1e2a24';
+    var ta = h('textarea', { spellcheck: 'false', readonly: 'readonly' });
+    ta.value = debugText();
+    ta.style.cssText = 'flex:1;min-height:320px;border:0;padding:12px 16px;font:12px/1.5 Consolas,monospace;white-space:pre;overflow:auto;resize:vertical;color:#1e2a24';
+    var foot = h('div', {});
+    foot.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;padding:10px 16px;border-top:1px solid #e3e8e5';
+    var copy = h('button', { type: 'button', text: 'Скопировать' });
+    copy.style.cssText = 'padding:6px 14px;border:1px solid #2f6f4f;background:#2f6f4f;color:#fff;border-radius:6px;cursor:pointer;font-size:13px';
+    copy.addEventListener('click', function () {
+      try { ta.select(); document.execCommand('copy'); } catch (e) { /* старый браузер */ }
+      if (navigator.clipboard) { navigator.clipboard.writeText(ta.value).catch(function () { /* нет доступа */ }); }
+      copy.textContent = 'Скопировано';
+      setTimeout(function () { copy.textContent = 'Скопировать'; }, 1500);
+    });
+    var close = h('button', { type: 'button', text: 'Закрыть' });
+    close.style.cssText = 'padding:6px 14px;border:1px solid #c7d6cd;background:#fff;border-radius:6px;cursor:pointer;font-size:13px';
+    close.addEventListener('click', closeDebug);
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) closeDebug(); });
+    foot.appendChild(copy);
+    foot.appendChild(close);
+    box.appendChild(head);
+    box.appendChild(ta);
+    box.appendChild(foot);
+    wrap.appendChild(box);
+    document.body.appendChild(wrap);
+    debugBox = wrap;
+    ta.focus();
+    ta.select();
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    var inField = !!(t && t.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (e.key === 'Escape') { closeDebug(); return; }
+    if (inField) return;
+    if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') { e.preventDefault(); openDebug(); }
+  });
 
   /* ---------- чертёж во весь экран ---------- */
   function openFullscreen() {
