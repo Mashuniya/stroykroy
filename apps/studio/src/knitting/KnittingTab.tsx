@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   analyzePiece,
   detectFold,
+  splitNeedles,
   type Gauge,
   type PieceAnalysis,
   type PieceLike,
@@ -496,6 +497,12 @@ function fmt(n: number): string {
 
 function cm(n: number): string {
   return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n)} см`;
+}
+
+/** «53 + 53» — справа + слева, как пишут для машины. */
+function splitLabel(total: number): string {
+  const { right, left } = splitNeedles(total);
+  return `${fmt(right)} + ${fmt(left)}`;
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -2041,7 +2048,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                 >
                   <span className="kn-piece-name">{a.name}</span>
                   <span className="kn-piece-meta">
-                    {fmt(a.maxStitches)} п. · {fmt(a.rows)} р.
+                    {splitLabel(a.maxStitches)} п. · {fmt(a.rows)} р.
                   </span>
                   <span className={`kn-badge ${a.fits ? "ok" : "bad"}`}>
                     {a.fits ? "влезает" : `+${fmt(a.over)} игл`}
@@ -2057,8 +2064,8 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                 <div className="kn-stats">
                   <div className="kn-stat">
                     <span>Набрать</span>
-                    <b>{fmt(sel.firstStitches)}</b>
-                    <i>петель в первом ряду</i>
+                    <b>{splitLabel(sel.firstStitches)}</b>
+                    <i>справа + слева</i>
                   </div>
                   <div className="kn-stat">
                     <span>Провязать</span>
@@ -2067,13 +2074,13 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   </div>
                   <div className="kn-stat">
                     <span>Макс. ширина</span>
-                    <b>{fmt(sel.maxStitches)}</b>
-                    <i>петель · {cm(sel.widthCm)}</i>
+                    <b>{splitLabel(sel.maxStitches)}</b>
+                    <i>справа + слева · {cm(sel.widthCm)}</i>
                   </div>
                   <div className={`kn-stat${sel.fits ? "" : " bad"}`}>
                     <span>Игольница</span>
                     <b>
-                      {fmt(sel.maxSpanStitches)} / {fmt(gauge.needles)}
+                      {splitLabel(sel.maxSpanStitches)} / {fmt(gauge.needles)}
                     </b>
                     <i>{sel.fits ? "влезает" : `не хватает ${fmt(sel.over)} игл`}</i>
                   </div>

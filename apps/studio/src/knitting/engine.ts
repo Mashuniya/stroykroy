@@ -26,6 +26,16 @@ export interface Gauge {
   needles: number;
 }
 
+/**
+ * Машинная запись: сколько игл справа и слева от нуля.
+ * Для нечётного числа центр 0 — слева (как в образце 30 слева / 29 справа).
+ */
+export function splitNeedles(total: number): { right: number; left: number } {
+  const n = Number.isFinite(total) ? Math.max(0, Math.round(total)) : 0;
+  const left = Math.ceil(n / 2);
+  return { right: n - left, left };
+}
+
 export interface KnitRow {
   /** Номер ряда, 1 — первый от низа детали. */
   row: number;
