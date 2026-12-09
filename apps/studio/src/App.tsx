@@ -1080,9 +1080,6 @@ export default function App() {
     setUserView(true);
     setTab("measurements");
   }
-  function patchShop(patch: Partial<ShopInfo>) {
-    patchCurrent({ shop: { ...(current.shop ?? {}), ...patch } });
-  }
   /** Фото элемента (рукав и т. п.): показываются на сайте, когда элемент выбран. */
   async function addElementPhotos(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -1095,18 +1092,6 @@ export default function App() {
     }
     if (added.length) patchCurrent({ photos: [...have, ...added] });
   }
-  async function addShopPhotos(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    const have = current.shop?.photos ?? [];
-    const room = SHOP_MAX_PHOTOS - have.length;
-    if (room <= 0) { showNotice(`Можно не больше ${SHOP_MAX_PHOTOS} фото.`); return; }
-    const added: string[] = [];
-    for (const f of Array.from(files).slice(0, room)) {
-      try { added.push(await photoToDataUrl(f)); } catch (e) { showNotice(`Фото «${f.name}»: ${(e as Error).message}`); }
-    }
-    if (added.length) patchShop({ photos: [...have, ...added] });
-  }
-
   /* ---------- витрина сохранённой модели: окно по галочке «В каталог на сайте» ---------- */
   async function addModelShopPhotos(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -2954,7 +2939,7 @@ export default function App() {
 
             {curKind === "base" && (
               <details data-panel="catalog-meta" style={{ marginBottom: 8, border: "1px solid #c7d6cd", borderRadius: 4, padding: "4px 8px", background: "#f9fbfa" }}>
-                <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>В каталоге{current.category ? `: ${MODES.find((m) => m.id === modeOf(current))!.title} › ${current.section ?? SECTIONS[0]} › ${current.category}` : " (не указано)"}</summary>
+                <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>Куда в каталог (по умолчанию для моделей){current.category ? `: ${MODES.find((m) => m.id === modeOf(current))!.title} › ${current.section ?? SECTIONS[0]} › ${current.category}` : " (не указано)"}</summary>
                 <div style={{ display: "grid", gap: 6, marginTop: 6, fontSize: 11.5 }}>
                   {catalogLocked && <div data-note="catalog-locked" style={{ background: "#eef5f0", border: "1px solid #c7d6cd", borderRadius: 4, padding: "3px 6px", color: "#3d5a49" }}>Эти настройки заданы в файле каталог.txt — здесь только просмотр. Менять их нужно там. Фото, видимые опции и схему связей можно менять здесь.</div>}
                   <label>Каталог
@@ -2977,48 +2962,6 @@ export default function App() {
                     <input data-meta="category" disabled={catalogLocked} list="cat-hints" value={current.category ?? ""} placeholder="например, Свитшоты" onChange={(e) => patchCurrent({ category: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12 }} />
                     <datalist id="cat-hints">{CATEGORY_HINTS.map((x) => <option key={x} value={x} />)}</datalist>
                   </label>
-                  <details data-panel="shop-meta" style={{ borderTop: "1px solid #dfe8e2", paddingTop: 4 }} open={!!current.shop?.forSale}>
-                    <summary style={{ cursor: "pointer", fontWeight: "bold" }}>В магазине{current.shop?.forSale ? ": выставлено" : " (не выставлено)"}</summary>
-                    <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
-                      <label style={{ display: "block" }}>
-                        <input type="checkbox" data-shop="forSale" disabled={catalogLocked} checked={!!current.shop?.forSale} onChange={(e) => patchShop({ forSale: e.target.checked })} /> Выставить лекала в магазин
-                      </label>
-                      <label>Название на сайте
-                        <input data-shop="title" disabled={catalogLocked} value={current.shop?.title ?? ""} placeholder={current.name} onChange={(e) => patchShop({ title: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12 }} />
-                      </label>
-                      <label>Цена, ₽
-                        <input data-shop="price" disabled={catalogLocked} type="number" min={0} step={10} value={current.shop?.price ?? ""} onChange={(e) => patchShop({ price: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) })} style={{ width: 110, fontSize: 12 }} />
-                      </label>
-                      <label>Описание
-                        <textarea data-shop="description" disabled={catalogLocked} rows={4} value={current.shop?.description ?? ""} placeholder="Что за лекала, для каких тканей, что в комплекте" onChange={(e) => patchShop({ description: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12, fontFamily: "inherit" }} />
-                      </label>
-                      <div>
-                        <div style={{ color: "#5a6b62" }}>Фото (до {SHOP_MAX_PHOTOS}; первое — главное)</div>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                          {(current.shop?.photos ?? []).map((ph, i) => (
-                            <div key={i} data-shop-photo={i} style={{ position: "relative", width: 72 }}>
-                              <img src={ph} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 4, border: "1px solid #c7d6cd", display: "block" }} />
-                              <div style={{ fontSize: 10, color: "#5a6b62", textAlign: "center" }}>{dataUrlKb(ph)} КБ</div>
-                              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                                <button data-shop-photo-first={i} disabled={i === 0} title="Сделать главным" style={{ fontSize: 10, padding: "0 4px" }}
-                                  onClick={() => { const a = [...(current.shop?.photos ?? [])]; const [x] = a.splice(i, 1); a.unshift(x); patchShop({ photos: a }); }}>★</button>
-                                <button data-shop-photo-del={i} title="Убрать фото" style={{ fontSize: 10, padding: "0 4px" }}
-                                  onClick={() => patchShop({ photos: (current.shop?.photos ?? []).filter((_, j) => j !== i) })}>✕</button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        {(current.shop?.photos?.length ?? 0) < SHOP_MAX_PHOTOS && (
-                          <label style={{ display: "inline-block", marginTop: 4 }}>
-                            <span style={{ fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" }}>＋ Добавить фото</span>
-                            <input data-shop="photo-input" type="file" accept="image/*" multiple style={{ display: "none" }}
-                              onChange={(e) => { void addShopPhotos(e.target.files); e.target.value = ""; }} />
-                          </label>
-                        )}
-                        <div style={{ color: "#5a6b62", marginTop: 3 }}>Фото уменьшаются до 800 пикселей и сжимаются, чтобы не раздувать память браузера и файл каталога.</div>
-                      </div>
-                    </div>
-                  </details>
                   {(() => {
                     const names = Array.from(new Map(optionGroups.flatMap((g) => g.inputs).map((i) => [i.name, i.title ?? i.name] as const)).entries());
                     if (names.length === 0) return null;
