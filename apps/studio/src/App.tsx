@@ -2330,6 +2330,9 @@ export default function App() {
 
   // --- Ширина окон: левая колонка и правая полоска «Опции» тянутся мышью за границу (запоминается в браузере) ---
   const [leftW, setLeftW] = useState<number>(() => { try { return Number(localStorage.getItem("stroykroy.leftW")) || 420; } catch { return 420; } });
+  // «Код снизу»: панель с настройками и кодом уходит под чертёж — удобно править длинные строки и сразу видеть результат
+  const [codeBelow, setCodeBelow] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.codeBelow") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("stroykroy.codeBelow", codeBelow ? "1" : "0"); } catch { /* ok */ } }, [codeBelow]);
   // «Только чертёж»: прячет левую колонку и правую полоску, остаётся чертёж с панелью над ним (запоминается в браузере)
   const [onlyDrawing, setOnlyDrawing] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.onlyDrawing") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.onlyDrawing", onlyDrawing ? "1" : "0"); } catch { /* ok */ } }, [onlyDrawing]);
@@ -2383,7 +2386,7 @@ export default function App() {
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, height: "100vh", fontFamily: "sans-serif" }}>
+    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : codeBelow ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow ? "minmax(0, 1.35fr) 6px minmax(0, 1fr)" : undefined, height: "100vh", fontFamily: "sans-serif" }}>
       {modalText && (
         <div data-modal style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div role="dialog" style={{ background: "#fff", borderRadius: 8, padding: 20, maxWidth: 520, boxShadow: "0 8px 30px rgba(0,0,0,.3)" }}>
@@ -2432,7 +2435,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined }}>
+      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow ? "3" : undefined, gridColumn: !onlyDrawing && codeBelow ? "1" : undefined, minHeight: 0 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
           <button onClick={() => setTab("script")} style={{ fontWeight: tab === "script" ? "bold" : "normal" }}>
             Скрипт
@@ -3240,8 +3243,8 @@ export default function App() {
         )}
       </div>
       <div data-resize="left" onMouseDown={(e) => dragWidth(e, leftW, 1, 280, 900, setLeftW)} onDoubleClick={() => setLeftW(420)} title="Тяните, чтобы изменить ширину (двойной клик — вернуть)"
-        style={{ cursor: "col-resize", background: "#c7d6cd", borderLeft: "1px solid #b3c5ba", borderRight: "1px solid #b3c5ba", display: onlyDrawing ? "none" : undefined }} />
-      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: "100vh" }}>
+        style={{ cursor: codeBelow ? "row-resize" : "col-resize", background: "#c7d6cd", borderLeft: codeBelow ? undefined : "1px solid #b3c5ba", borderRight: codeBelow ? undefined : "1px solid #b3c5ba", borderTop: codeBelow ? "1px solid #b3c5ba" : undefined, borderBottom: codeBelow ? "1px solid #b3c5ba" : undefined, display: onlyDrawing ? "none" : undefined, gridRow: codeBelow ? "2" : undefined, gridColumn: codeBelow ? "1" : undefined, height: codeBelow ? 6 : undefined }} />
+      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: codeBelow ? "100%" : "100vh", gridRow: !onlyDrawing && codeBelow ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow ? "1" : undefined }}>
         {/* Панель над чертежом: три строки ФИКСИРОВАННОЙ высоты (инструменты, скачивание, подсказка), полос прокрутки нет —
             иначе при "взятии" детали панель меняла высоту и чертёж прыгал под курсором. */}
         <style>{`.sv-row{scrollbar-width:none;-ms-overflow-style:none}.sv-row::-webkit-scrollbar{display:none}`}</style>
@@ -3285,6 +3288,7 @@ export default function App() {
             <button data-vars-toggle onClick={() => setVarsOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: varsOpen ? "bold" : "normal" }} title="Значения переменных: всё, что считает построение; клик по строке откроет код с расчётом">📋 Переменные</button>
             {hasPieces && <button data-print-toggle onClick={() => setPrintOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: printOpen ? "bold" : "normal" }} title="Печать и скачивание: PDF, DXF, PLT, размеры рулона">🖨 Печать ▾</button>}
             <button data-only-drawing onClick={() => { setOnlyDrawing((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: onlyDrawing ? "bold" : "normal" }} title={onlyDrawing ? "Вернуть левую колонку и правую полоску" : "Спрятать всё, кроме чертежа (удобно при работе в VS Code)"}>{onlyDrawing ? "▤ Показать панели" : "▣ Только чертёж"}</button>
+            <button data-code-below onClick={() => { setCodeBelow((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: codeBelow ? "bold" : "normal" }} title={codeBelow ? "Вернуть панель с кодом влево" : "Открыть код под чертежом: длинные строки и результат рядом"}>{codeBelow ? "⇱ Код слева" : "⇲ Код снизу"}</button>
             {current.rb && (
               <select data-code-target value={codeTarget} onChange={(e) => setCodeTarget(e.target.value as "left" | "vscode")} style={{ flex: "none", fontSize: 12 }}
                 title="Куда открывать код по клику на точку чертежа. Ctrl+клик — в другое место">
@@ -3678,6 +3682,8 @@ export default function App() {
     </div>
   );
 }
+
+
 
 
 
