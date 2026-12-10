@@ -861,12 +861,18 @@ function translit(n: string): string {
   return out;
 }
 
+// Правила названий деталей (записать(имя = [...])):
+// 1. только латиница, ЗАГЛАВНЫЕ, слова через один пробел;
+// 2. порядок: часть изделия -> область -> позиция -> вид детали (CENTER FRONT, BACK NECK FACING);
+// 3. в имени нет номеров, под_чёркиваний, двойных пробелов, NO_CUT;
+// 4. одно имя на деталь: вариант написания второй деталью не считается;
+// 5. перевод — из этого словаря; нет пары — значит имя вне правил, добавить её сюда.
 const PIECE_PHRASES: Record<string, string> = {
   "BACK": "Спинка", "FRONT": "Перед", "SLEEVE": "Рукав", "WAISTBAND": "Пояс", "BACK WAISTBAND": "Пояс спинки", "FRONT WAISTBAND": "Пояс переда",
   "FRONT FACING": "Обтачка переда", "BACK FACING": "Обтачка спинки", "NECK FACING": "Обтачка горловины", "PATCH POCKET": "Накладной карман",
   "FRONT PLACKET": "Планка переда", "FRONT FACING PLACKET": "Подзор планки переда",
-  "FUSIBLE INTERFACING FOR FRONT": "Клеевая прокладка переда", "FUSIBLE INTERFACING FOR POCKET": "Клеевая прокладка кармана",
-  "SLEEVE CUFF": "Манжета рукава", "CUFF": "Манжета", "MAIN FABRIC": "Основная ткань", "FUSIBLE INTERFACING": "Клеевая прокладка", "RIB TRIMMING": "Рибана",
+  "FUSIBLE INTERFACING FOR FRONT": "Клеевая переда", "FUSIBLE INTERFACING FOR POCKET": "Клеевая кармана",
+  "SLEEVE CUFF": "Манжета рукава", "CUFF": "Манжета", "MAIN FABRIC": "Основная ткань", "FUSIBLE INTERFACING": "Клеевая", "RIB TRIMMING": "Рибана",
   // воротники, капюшон
   "COLLAR STAND": "Стойка воротника", "UPPER COLLAR": "Верхний воротник", "LOWER COLLAR": "Нижний воротник", "COLLAR": "Воротник",
   "HOOD": "Капюшон", "FACING HOOD": "Обтачка капюшона",
@@ -897,8 +903,8 @@ const PIECE_PHRASES: Record<string, string> = {
   "SEAM LEFT PLACKET": "Планка левая (притачная)", "SEAM RIGHT PLACKET": "Планка правая (притачная)", "SLEEVE PLACKET": "Планка рукава", "SPLIT PLACKET": "Планка разреза",
   // рукав
   "SLEEVE FRONT": "Передняя часть рукава", "SLEEVE BACK": "Локтевая часть рукава", "ELASTIC CUFF": "Манжета на резинке",
-  "UPPER SLEEVE CAP INTERFACING": "Прокладка оката рукава верхняя", "LOWER SLEEVE CAP INTERFACING": "Прокладка оката рукава нижняя",
-  "UPPER SLEEVE HEM INTERFACING": "Прокладка низа рукава верхняя", "LOWER SLEEVE HEM INTERFACING": "Прокладка низа рукава нижняя", "SHOULDER PAD": "Плечевая накладка",
+  "UPPER SLEEVE CAP INTERFACING": "Клеевая оката рукава верхняя", "LOWER SLEEVE CAP INTERFACING": "Клеевая оката рукава нижняя",
+  "UPPER SLEEVE HEM INTERFACING": "Клеевая низа рукава верхняя", "LOWER SLEEVE HEM INTERFACING": "Клеевая низа рукава нижняя", "SHOULDER PAD": "Плечевая накладка",
   // пояс, юбка, брюки
   "ELASTIC WAISTBAND": "Пояс на резинке", "WAISTBAND BACK": "Пояс спинки", "WAISTBAND LEFT": "Пояс левый", "WAISTBAND RIGHT": "Пояс правый",
   "SKIRT FRONT": "Переднее полотнище юбки", "SKIRT BACK": "Заднее полотнище юбки", "SKIRT FRONT LEFT": "Переднее полотнище юбки левое", "SKIRT FRONT RIGHT": "Переднее полотнище юбки правое",
@@ -911,8 +917,8 @@ const PIECE_PHRASES: Record<string, string> = {
   "SKIRT FRONT LINING": "Подкладка переда юбки", "SKIRT BACK LINING": "Подкладка спинки юбки", "SKIRT LEFT FRONT LINING": "Подкладка переда юбки левая",
   "SKIRT RIGHT FRONT LINING": "Подкладка переда юбки правая", "SKIRT LEFT BACK LINING": "Подкладка спинки юбки левая", "SKIRT RIGHT BACK LINING": "Подкладка спинки юбки правая",
   "LEFT SKIRT FRONT LINING": "Подкладка переда юбки левая", "RIGHT SKIRT FRONT LINING": "Подкладка переда юбки правая", "LEFT SKIRT BACK LINING": "Подкладка спинки юбки левая",
-  "RIGHT SKIRT BACK LINING": "Подкладка спинки юбки правая", "SKIRT INTERFACING FOR BACK CLOSURE": "Прокладка застёжки юбки", "BACK INVERTED PLEAT BACKING": "Подклад встречной складки спинки",
-  "FLY FACING": "Обтачка гульфика", "FLY INTERFACING": "Прокладка гульфика", "FLY SHIELD": "Откосок", "PANTS FRONT FACING BOTTOM ZIPPER": "Обтачка низа молнии брюк",
+  "RIGHT SKIRT BACK LINING": "Подкладка спинки юбки правая", "SKIRT INTERFACING FOR BACK CLOSURE": "Клеевая застёжки юбки", "BACK INVERTED PLEAT BACKING": "Подклад встречной складки спинки",
+  "FLY FACING": "Обтачка гульфика", "FLY INTERFACING": "Клеевая гульфика", "FLY SHIELD": "Откосок", "PANTS FRONT FACING BOTTOM ZIPPER": "Обтачка низа молнии брюк",
   // карманы
   "POCKET BAG": "Мешковина кармана", "BIG POCKET BAG": "Мешковина кармана большая", "FACE POCKET BAG": "Мешковина кармана лицевая", "POCKET BAG LINING": "Подкладка мешковины кармана",
   "POCKET BAG BIG LINING": "Мешковина кармана большая (подкладка)", "POCKET BAG SMALL LINING": "Мешковина кармана малая (подкладка)", "POCKET FACING": "Подзор кармана",
@@ -921,12 +927,23 @@ const PIECE_PHRASES: Record<string, string> = {
   "INNER PATCH POCKET LINING": "Подкладка внутреннего накладного кармана", "WELT POCKET BAG": "Мешковина прорезного кармана", "WELT POCKET BACK": "Подзор прорезного кармана",
   "POCKET LEFT": "Карман левый", "POCKET RIGHT": "Карман правый", "LEFT POCKET": "Карман левый",
   // прокладки, прочее
-  "BACK INTERFACING": "Прокладка спинки", "BACK INTERFACING LEFT": "Прокладка спинки левая", "BACK INTERFACING RIGHT": "Прокладка спинки правая",
-  "FUSIBLE INTERFACING FOR WAISTBAND": "Клеевая прокладка пояса", "FLOUNCE": "Волан", "UPPER FLOUNCE": "Волан верхний", "LOWER FLOUNCE": "Волан нижний", "RUFFLE": "Оборка",
+  "BACK INTERFACING": "Клеевая спинки", "BACK INTERFACING LEFT": "Клеевая спинки левая", "BACK INTERFACING RIGHT": "Клеевая спинки правая",
+  "FUSIBLE INTERFACING FOR WAISTBAND": "Клеевая пояса", "FLOUNCE": "Волан", "UPPER FLOUNCE": "Волан верхний", "LOWER FLOUNCE": "Волан нижний", "RUFFLE": "Оборка",
   "LOOP": "Шлёвка", "LACE FOR LOOPS": "Тесьма для петель", "ELASTIC": "Резинка", "SEAM BAND": "Бейка шва",
   "TEMPLATE": "Шаблон", "BUTTON TEMPLATE": "Шаблон пуговиц", "BUTTONHOLE TEMPLATE": "Шаблон петель", "COLLAR POINT TEMPLATE": "Шаблон концов воротника",
   "PATCH POCKET TEMPLATE": "Шаблон накладного кармана", "POCKET POSITION TEMPLATE": "Шаблон положения кармана", "INNER POCKET POSITION TEMPLATE": "Шаблон положения внутреннего кармана",
   "POGON": "Погон", "SHOULDER STRAP": "Погон", "WELT TEMPLATE": "Шаблон листочки", "LINING HAND OPENING TEMPLATE": "Шаблон отверстия в подкладке",
+  // центральные части и шаблоны (по правилам)
+  "CENTER FRONT": "Центральная часть переда", "CENTER BACK": "Центральная часть спинки",
+  "SKIRT SIDE BACK": "Бочок спинки юбки",
+  "SKIRT CENTER BACK": "Центральная часть спинки юбки",
+  "UPPER COLLAR TRIMMING TEMPLATE": "Шаблон для осноровки верхнего воротника",
+  "BUTTONHOLE MARKING TEMPLATE": "Шаблон для намелки петель",
+  "BUTTON MARKING TEMPLATE": "Шаблон для намелки пуговиц",
+  "CENTER FRONT INTERFACING": "Клеевая центральной части переда",
+  "SKIRT CENTER INTERFACING": "Клеевая центральной части юбки",
+  "LOOP TEMPLATE": "Шаблон шлёвки",
+  "HEM PRESSING TEMPLATE": "Шаблон для заутюжки низа",
 };
 /** Надписи на деталях (нарисовать_текст): английские служебные надписи генератора → по-русски. */
 export const TEXT_PHRASES: Record<string, string> = {
