@@ -58,8 +58,12 @@ function watchFolder(): Plugin {
             const cmd = process.platform === "win32" ? `start "" "${url}"` : process.platform === "darwin" ? `open "${url}"` : `xdg-open "${url}"`;
             if (Date.now() - lastOpen > 3000) { lastOpen = Date.now(); exec(cmd, () => { /* не открылось — не страшно */ }); }
           } else if (focusMode) {
-            // страница уже открыта: новую вкладку не открываем, просим поднять окно (насколько позволяет браузер)
+            // страница уже открыта: новую вкладку не открываем, поднимаем само окно мастерской
             send({ type: "focus" });
+            if (process.platform === "win32") {
+              const ps1 = path.join(path.dirname(fileURLToPath(import.meta.url)), "focus-studio.ps1");
+              exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${ps1}"`, () => { /* не вышло — не страшно */ });
+            }
           }
         }
         known = now;
