@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -2331,7 +2331,7 @@ export default function App() {
   // --- Ширина окон: левая колонка и правая полоска «Опции» тянутся мышью за границу (запоминается в браузере) ---
   const [leftW, setLeftW] = useState<number>(() => { try { return Number(localStorage.getItem("stroykroy.leftW")) || 420; } catch { return 420; } });
   // «Код снизу»: панель с настройками и кодом уходит под чертёж — удобно править длинные строки и сразу видеть результат
-  const [codeBelow, setCodeBelow] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.codeBelow") === "1"; } catch { return false; } });
+  const [codeBelow, setCodeBelow] = useState<boolean>(() => { try { const v = localStorage.getItem("stroykroy.codeBelow"); return v === null ? true : v === "1"; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.codeBelow", codeBelow ? "1" : "0"); } catch { /* ok */ } }, [codeBelow]);
   // «Только чертёж»: прячет левую колонку и правую полоску, остаётся чертёж с панелью над ним (запоминается в браузере)
   const [onlyDrawing, setOnlyDrawing] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.onlyDrawing") === "1"; } catch { return false; } });
@@ -3682,6 +3682,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
