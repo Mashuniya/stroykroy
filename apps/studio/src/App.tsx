@@ -1986,7 +1986,26 @@ export default function App() {
   // Выделить переменную: подсветить на чертеже и показать её строку в коде
   // Клик (для .rb) или Ctrl+клик: открыть в VS Code ту строку .rb, где построена точка (если построение прочитано из .rb)
   // где в файлах .rb построена переменная: файл и строка в нём (null — построение не из .rb или переменной нет в тексте)
+  // Последняя строка, где переменной присвоено значение (а не первое упоминание): на чертеже видно именно её.
+  function rbLastAssign(varName: string): { file: string; line: number } | null {
+    const names = [varName];
+    if (/^opt_/.test(varName)) names.push(varName.replace(/^opt_/, "par_"));
+    if (/^par_/.test(varName)) names.push(varName.replace(/^par_/, "opt_"));
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(^|[^A-Za-z0-9_])(${names.map(esc).join("|")})\\s*=\\s*(?!=)`);
+    const isAssign = (l: string) => !/^\s*#/.test(l) && re.test(l);
+    const rbText = (current.rb as { text?: string } | undefined)?.text;
+    if (rbText) {
+      const lines = rbText.split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) if (isAssign(lines[i])) return leko.rbWhere(current.rb!.segments, i + 1);
+    }
+    const srcLines = current.script.split("\n");
+    for (let i = srcLines.length - 1; i >= 0; i--) if (isAssign(srcLines[i])) { const r = rbWhereOfLine(i, current); if (r) return r; }
+    return null;
+  }
   function rbWhereOfVar(varName: string): { file: string; line: number } | null {
+    const last = rbLastAssign(varName);
+    if (last) return last;
     const direct = rbWhereOfLine(scriptResult.строки[varName]);
     if (direct) return direct;
     // в .rb параметры записаны как par_N (в JS движок переименовал их в opt_N) — ищем по исходному имени

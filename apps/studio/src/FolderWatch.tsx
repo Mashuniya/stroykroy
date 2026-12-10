@@ -207,6 +207,7 @@ export default function FolderWatch(p: {
     es.onmessage = (ev) => {
       try {
         const m = JSON.parse(ev.data) as { type: string; name: string; mtime?: number };
+        if (m.type === "focus") { try { window.focus(); } catch { /* браузер не разрешил поднять окно */ } return; }
         if (typeof m.mtime === "number" && stateRef.current?.dir) saveSeen(stateRef.current.dir, m.mtime);
         if (m.type === "changed" && m.name === "модели.json") { onModelsRef.current?.(); return; }
         if (m.type === "changed") {

@@ -52,10 +52,14 @@ function watchFolder(): Plugin {
           pending = { msg, t: Date.now() }; // новая вкладка (её откроем ниже) подхватит файл; устаревшее не отдаём
           // выводим чертёж вперёд: открываем страницу заново (новая вкладка встаёт поверх VS Code, старая сама закрывается)
           if (isModels(n)) continue; // файл моделей пишет сама мастерская или git — чертёж вперёд не выводим
-          if (clients.size === 0 || focusMode) {
+          if (clients.size === 0) {
+            // страницы нет — открываем один раз
             const url = `http://localhost:${server.config.server.port ?? 1420}/?fromsave=1`;
             const cmd = process.platform === "win32" ? `start "" "${url}"` : process.platform === "darwin" ? `open "${url}"` : `xdg-open "${url}"`;
             if (Date.now() - lastOpen > 3000) { lastOpen = Date.now(); exec(cmd, () => { /* не открылось — не страшно */ }); }
+          } else if (focusMode) {
+            // страница уже открыта: новую вкладку не открываем, просим поднять окно (насколько позволяет браузер)
+            send({ type: "focus" });
           }
         }
         known = now;
