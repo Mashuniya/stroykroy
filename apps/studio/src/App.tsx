@@ -1356,8 +1356,13 @@ export default function App() {
     });
     const eases = uniq(parts.flatMap((r) => r.eases)).filter((e) => e.value !== null).map((e) => ({ code: e.name, title: e.title, value: e.value as number, min: e.min, max: e.max, unit: e.unit ?? "см" }));
     const allowances = uniq(parts.flatMap((r) => r.allowances)).filter((a) => a.name !== "seam_allowance" && a.value !== null).map((a) => ({ code: a.name, title: a.title, value: a.value as number, max: a.max }));
-    const mk = Object.keys(stdFig?.measurements ?? (M as unknown as Record<string, number>));
-    const measures = (stdFig ? mk.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2))) : (MEASUREMENT_ORDER as string[])).map((k) => ({
+    // в модель пишем все размерные признаки (даже незаполненные) — они нужны для манекена и симуляции
+    const mk = Array.from(new Set<string>([
+      ...(MEASUREMENT_ORDER as string[]),
+      ...(stdFig ? Object.keys(stdFig.measurements) : []),
+      ...Object.keys(M as unknown as Record<string, number>),
+    ])).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+    const measures = mk.map((k) => ({
       code: k, title: (MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? kidMeasurementName(k) ?? k, value: (M as unknown as Record<string, number>)[k],
     }));
     return {
@@ -2817,9 +2822,11 @@ export default function App() {
               const mk = (k: string) => (userView ? undefined : { checked: isMarked(k), onToggle: () => toggleMark(k) });
               // у типовой фигуры детей/мужчин (ГОСТ) в списке все её признаки, а не только женский набор ЕМКО
               // рост и обхват груди — первые строки списка, как на сайте; сверху остаётся только выбор типового размера
-              const otherKeys: string[] = (stdFig ? Object.keys(stdFig.measurements) : (MEASUREMENT_ORDER as string[]))
-                .filter((k) => k !== "rz1" && k !== "rz16");
-              if (stdFig) otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+              const otherKeys: string[] = Array.from(new Set<string>([
+                ...(MEASUREMENT_ORDER as string[]),
+                ...(stdFig ? Object.keys(stdFig.measurements) : []),
+              ])).filter((k) => k !== "rz1" && k !== "rz16");
+              otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
               const measureKeys: string[] = ["rz1", "rz16", ...otherKeys];
               const measures = measureKeys.filter((k) => !userView || isMarked(k as never));
               const groups = USER_EASE_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => !userView || isMarked(k)) })).filter((g) => g.keys.length > 0);

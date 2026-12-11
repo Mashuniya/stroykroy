@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { parseDecimalInput } from "@stroykroy/pattern-engine";
 
 /**
@@ -7,7 +7,7 @@ import { parseDecimalInput } from "@stroykroy/pattern-engine";
  * (Раньше значение пересчитывалось после каждой клавиши, и пустое поле сразу превращалось в «0».)
  */
 export default function NumberField(props: {
-  label: string; code?: string; hint?: string; value: number; onChange: (v: number) => void;
+  label: string; code?: string; hint?: string; value?: number; onChange: (v: number) => void;
   /** Галочка «показывать пользователю» (пометка записывается в код оператором userInputs). */
   mark?: { checked: boolean; onToggle: () => void };
   /** Поле «активно» (в фокусе или под мышью) — студия подсвечивает связанный участок чертежа. */
@@ -33,7 +33,7 @@ export default function NumberField(props: {
       </span>
       <input
         type="text" inputMode="decimal" data-field-label={label}
-        value={draft ?? String(value)}
+        value={draft ?? (value === undefined ? "" : String(value))}
         onFocus={(e) => { e.target.select(); onActive?.(true); }}
         onChange={(e) => {
           const t = e.target.value;
@@ -47,3 +47,4 @@ export default function NumberField(props: {
     </label>
   );
 }
+
