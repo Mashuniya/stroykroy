@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -16,7 +16,7 @@ import {
   DEFAULT_MEASUREMENTS_W_164_96_104,
   DEFAULT_EASES,
   leko,
-  MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS,
+  MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS, ostName,
   STANDARD_FIGURE_GROUPS, getStandardFigure, findStandardFigure,
   BOY_FIGURE_GROUPS, getBoyFigure, findBoyFigure,
   GIRL_FIGURE_GROUPS, getGirlFigure, findGirlFigure, DEFAULT_KID_FIGURE_ID,
@@ -1363,7 +1363,7 @@ export default function App() {
       ...Object.keys(M as unknown as Record<string, number>),
     ])).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
     const measures = mk.map((k) => ({
-      code: k, title: (MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? kidMeasurementName(k) ?? k, value: (M as unknown as Record<string, number>)[k],
+      code: k, title: (MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? ostName(k) ?? kidMeasurementName(k) ?? k, value: (M as unknown as Record<string, number>)[k],
     }));
     return {
       title, date, baseCode: codeOf(orderBase), baseName: orderBase.name, roles, linked,
@@ -2829,7 +2829,8 @@ export default function App() {
                 ...Object.keys(M as unknown as Record<string, number>),
               ])).filter((k) => k !== "rz1" && k !== "rz16");
               otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
-              const measureKeys: string[] = ["rz1", "rz16", ...otherKeys];
+              // показываем только признаки, которые есть в ОСТ/ЕМКО (имена есть) — без «самодельных» номеров
+              const measureKeys: string[] = ["rz1", "rz16", ...otherKeys].filter((k) => (MEASUREMENT_INFO as Record<string, unknown>)[k] !== undefined || ostName(k) !== undefined);
               const measures = measureKeys.filter((k) => !userView || isMarked(k as never));
               const groups = USER_EASE_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => !userView || isMarked(k)) })).filter((g) => g.keys.length > 0);
               if (userView && measures.length === 0 && groups.length === 0) {
@@ -2857,7 +2858,7 @@ export default function App() {
                     const val = isH && mv === undefined ? body.height : isB && mv === undefined ? body.bust : mv;
                     // подписи как на сайте: просто «Рост» и «Обхват груди»
                     const label = k === "rz1" ? "Рост" : k === "rz16" ? "Обхват груди"
-                      : ((MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? kidMeasurementName(k) ?? k);
+                      : ((MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? ostName(k) ?? kidMeasurementName(k) ?? k);
                     const setVal = (v: number) => {
                       if (isH) setBody((b) => ({ ...b, height: v }));
                       if (isB) setBody((b) => ({ ...b, bust: v }));
@@ -3724,6 +3725,8 @@ export default function App() {
     </div>
   );
 }
+
+
 
 
 
