@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -2333,6 +2333,9 @@ export default function App() {
   // «Код снизу»: панель с настройками и кодом уходит под чертёж — удобно править длинные строки и сразу видеть результат
   const [codeBelow, setCodeBelow] = useState<boolean>(() => { try { const v = localStorage.getItem("stroykroy.codeBelow"); return v === null ? true : v === "1"; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.codeBelow", codeBelow ? "1" : "0"); } catch { /* ok */ } }, [codeBelow]);
+  // Панель кода внизу: её видно/скрыто отдельно от режима
+  const [codeShown, setCodeShown] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.codeShown") !== "0"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("stroykroy.codeShown", codeShown ? "1" : "0"); } catch { /* ok */ } }, [codeShown]);
   // «Только чертёж»: прячет левую колонку и правую полоску, остаётся чертёж с панелью над ним (запоминается в браузере)
   const [onlyDrawing, setOnlyDrawing] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.onlyDrawing") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.onlyDrawing", onlyDrawing ? "1" : "0"); } catch { /* ok */ } }, [onlyDrawing]);
@@ -2385,8 +2388,120 @@ export default function App() {
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   }
 
+  // Редактор кода: слева или отдельной панелью снизу (переключатель «Код снизу»)
+  const renderEditor = () => (
+    <>
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
+                    <span style={{ fontSize: 11, color: "#5a6b62" }}>Вид:</span>
+                    {rbSet.length > 0 && <button onClick={() => setEditorView("rb")} style={{ fontWeight: editorView === "rb" ? "bold" : "normal" }}>Файл Ruby</button>}
+                    <button onClick={() => setEditorView("steps")} style={{ fontWeight: editorView === "steps" ? "bold" : "normal" }}>Шаги</button>
+                    <button onClick={() => setEditorView("code")} style={{ fontWeight: editorView === "code" ? "bold" : "normal" }}>Код (JS)</button>
+                  </div>
+                  {editorView === "steps" || editorView === "rb" ? (
+                    null
+                  ) : (
+                    <p style={{ fontSize: 11.5, color: "#5a6b62" }}>
+                      Пишете как в ваших <code>.rb</code>/<code>.ALG</code>-файлах, но на JS-синтаксисе
+                      (<code>const имя = ...;</code> вместо <code>имя:=...;</code>, обычные <code>if/else</code> вместо{" "}
+                      <code>если/то/иначе</code>). Каждая переменная верхнего уровня становится видимой на чертеже
+                      автоматически. Мерки — <code>M.rz7</code>, <code>M.rz13</code> и т.д.
+                    </p>
+                  )}
+                  {scriptWarnings.length > 0 && (
+                    <div style={{ marginBottom: 8, background: "#fdecea", border: "1px solid #c0392b", borderRadius: 4, padding: "7px 9px" }}>
+                      <div style={{ fontSize: 11.5, fontWeight: "bold", color: "#c0392b", marginBottom: 4 }}>
+                        ⚠ Отмеченные в коде проблемные места ({scriptWarnings.length}):
+                      </div>
+                      {scriptWarnings.map((w, i) => (
+                        <div key={i} style={{ fontSize: 11, color: "#8a2a1f", fontFamily: "monospace", lineHeight: 1.5 }}>{w}</div>
+                      ))}
+                    </div>
+                  )}
+                  {editorView === "rb" && rbSet.length > 1 && (
+                    <div data-rb-tabs style={{ display: "flex", gap: 4, flexWrap: "wrap", margin: "0 0 6px" }}>
+                      {rbSet.map((c) => {
+                        const on = c.id === rbC.id;
+                        const role = c.id === current.id ? "Основа" : chain.elements.find((e) => e.c.id === c.id)?.role ?? "Элемент";
+                        return <button key={c.id} onClick={() => setRbId(c.id)} style={{ fontSize: 12, fontWeight: on ? "bold" : "normal", background: on ? "#e3f1e8" : undefined, border: "1px solid " + (on ? "#2f6f4f" : "#c7d6cd"), borderRadius: 4 }}>{role}: {codeOf(c)}</button>;
+                      })}
+                    </div>
+                  )}
+                  {editorView === "rb" && rbC.rb && rbC.source && (
+                    <RbView key={rbC.id} source={rbC.source} segments={rbC.rb.segments} openLine={openRbLine} onEdit={applyRbEdit} focus={rbC.id === (rbId ?? rbC.id) ? rbFocus : null} />
+                  )}
+                  {editorView === "steps" && (
+                    <StepsEditor
+                      script={script} setScript={setScript} highlightedVar={highlightedVar} setHighlightedVar={setHighlightedVar}
+                      varNames={Object.keys(scriptResult.переменные)} descriptions={OP_DESCRIPTIONS} rootRef={stepsRootRef}
+                    />
+                  )}
+                  {editorView === "code" && (
+                    <>
+                  <style>{`
+                    .leko-script-editor::selection { background: #ffd966; color: #1f2d28; }
+                  `}</style>
+                  <div
+                    ref={mirrorRef}
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute", top: -99999, left: -99999, visibility: "hidden",
+                      whiteSpace: "pre-wrap", wordWrap: "break-word", overflowWrap: "break-word",
+                      fontFamily: "monospace", fontSize: 12.5, lineHeight: 1.5,
+                      padding: 8, boxSizing: "border-box", border: "1px solid transparent",
+                    }}
+                  />
+                  <textarea
+                    ref={textareaRef}
+                    className="leko-script-editor"
+                    value={script}
+                    onChange={(e) => setScript(e.target.value)}
+                    onClick={handleTextareaCursor}
+                    onKeyUp={handleTextareaCursor}
+                    onSelect={handleTextareaCursor}
+                    spellCheck={false}
+                    style={{
+                      width: "100%", minHeight: 480, fontFamily: "monospace", fontSize: 12.5,
+                      border: scriptResult.ошибка ? "1px solid #c0392b" : "1px solid #c7d6cd",
+                      borderRadius: 4, padding: 8, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box",
+                    }}
+                  />
+                    </>
+                  )}
+                  {scriptResult.ошибка && (
+                    <div style={{ marginTop: 8, background: "#f7ecdd", borderLeft: "3px solid #8a5a2a", padding: "7px 9px", fontSize: 12 }}>
+                      ⚠ {scriptResult.ошибка.message}
+                    </div>
+                  )}
+                  
+                  {editorView === "code" && (
+                  <details open style={{ marginTop: 10 }}>
+                    <summary style={{ fontSize: 11.5, cursor: "pointer", color: "#2f6f4f" }}>Доступные операторы</summary>
+                    <p style={{ fontSize: 10.5, color: "#5a6b62", margin: "4px 0 6px" }}>
+                      Клик — вставить заготовку строкой ниже того места, где стоит курсор (она выделится — сразу правьте значения). Наведите — подсказка, что оператор делает.
+                    </p>
+                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
+                      {OPERATOR_DOCS.map((op) => (
+                        <li key={op.name}>
+                          <button
+                            onClick={() => insertOperator(op)}
+                            title={op.description}
+                            style={{
+                              fontFamily: "monospace", fontSize: 11.5, padding: "2px 7px",
+                              background: "#eef3f0", border: "1px solid #c7d6cd", borderRadius: 3, cursor: "pointer",
+                            }}
+                          >
+                            {op.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                  )}
+    </>
+  );
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : codeBelow ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow ? "minmax(0, 1.35fr) 6px minmax(0, 1fr)" : undefined, height: "100vh", fontFamily: "sans-serif" }}>
+    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow && codeShown ? "minmax(0, 1fr) 380px" : undefined, height: "100vh", fontFamily: "sans-serif" }}>
       {modalText && (
         <div data-modal style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div role="dialog" style={{ background: "#fff", borderRadius: 8, padding: 20, maxWidth: 520, boxShadow: "0 8px 30px rgba(0,0,0,.3)" }}>
@@ -2435,7 +2550,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow ? "3" : undefined, gridColumn: !onlyDrawing && codeBelow ? "1" : undefined, minHeight: 0 }}>
+      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, minHeight: 0, height: !onlyDrawing && codeBelow && codeShown ? "100%" : undefined }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
           <button onClick={() => setTab("script")} style={{ fontWeight: tab === "script" ? "bold" : "normal" }}>
             Скрипт
@@ -3133,118 +3248,13 @@ export default function App() {
                 </div>
               </details>
             )}
-            <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
-              <span style={{ fontSize: 11, color: "#5a6b62" }}>Вид:</span>
-              {rbSet.length > 0 && <button onClick={() => setEditorView("rb")} style={{ fontWeight: editorView === "rb" ? "bold" : "normal" }}>Файл Ruby</button>}
-              <button onClick={() => setEditorView("steps")} style={{ fontWeight: editorView === "steps" ? "bold" : "normal" }}>Шаги</button>
-              <button onClick={() => setEditorView("code")} style={{ fontWeight: editorView === "code" ? "bold" : "normal" }}>Код (JS)</button>
-            </div>
-            {editorView === "steps" || editorView === "rb" ? (
-              null
-            ) : (
-              <p style={{ fontSize: 11.5, color: "#5a6b62" }}>
-                Пишете как в ваших <code>.rb</code>/<code>.ALG</code>-файлах, но на JS-синтаксисе
-                (<code>const имя = ...;</code> вместо <code>имя:=...;</code>, обычные <code>if/else</code> вместо{" "}
-                <code>если/то/иначе</code>). Каждая переменная верхнего уровня становится видимой на чертеже
-                автоматически. Мерки — <code>M.rz7</code>, <code>M.rz13</code> и т.д.
-              </p>
-            )}
-            {scriptWarnings.length > 0 && (
-              <div style={{ marginBottom: 8, background: "#fdecea", border: "1px solid #c0392b", borderRadius: 4, padding: "7px 9px" }}>
-                <div style={{ fontSize: 11.5, fontWeight: "bold", color: "#c0392b", marginBottom: 4 }}>
-                  ⚠ Отмеченные в коде проблемные места ({scriptWarnings.length}):
-                </div>
-                {scriptWarnings.map((w, i) => (
-                  <div key={i} style={{ fontSize: 11, color: "#8a2a1f", fontFamily: "monospace", lineHeight: 1.5 }}>{w}</div>
-                ))}
-              </div>
-            )}
-            {editorView === "rb" && rbSet.length > 1 && (
-              <div data-rb-tabs style={{ display: "flex", gap: 4, flexWrap: "wrap", margin: "0 0 6px" }}>
-                {rbSet.map((c) => {
-                  const on = c.id === rbC.id;
-                  const role = c.id === current.id ? "Основа" : chain.elements.find((e) => e.c.id === c.id)?.role ?? "Элемент";
-                  return <button key={c.id} onClick={() => setRbId(c.id)} style={{ fontSize: 12, fontWeight: on ? "bold" : "normal", background: on ? "#e3f1e8" : undefined, border: "1px solid " + (on ? "#2f6f4f" : "#c7d6cd"), borderRadius: 4 }}>{role}: {codeOf(c)}</button>;
-                })}
-              </div>
-            )}
-            {editorView === "rb" && rbC.rb && rbC.source && (
-              <RbView key={rbC.id} source={rbC.source} segments={rbC.rb.segments} openLine={openRbLine} onEdit={applyRbEdit} focus={rbC.id === (rbId ?? rbC.id) ? rbFocus : null} />
-            )}
-            {editorView === "steps" && (
-              <StepsEditor
-                script={script} setScript={setScript} highlightedVar={highlightedVar} setHighlightedVar={setHighlightedVar}
-                varNames={Object.keys(scriptResult.переменные)} descriptions={OP_DESCRIPTIONS} rootRef={stepsRootRef}
-              />
-            )}
-            {editorView === "code" && (
-              <>
-            <style>{`
-              .leko-script-editor::selection { background: #ffd966; color: #1f2d28; }
-            `}</style>
-            <div
-              ref={mirrorRef}
-              aria-hidden="true"
-              style={{
-                position: "absolute", top: -99999, left: -99999, visibility: "hidden",
-                whiteSpace: "pre-wrap", wordWrap: "break-word", overflowWrap: "break-word",
-                fontFamily: "monospace", fontSize: 12.5, lineHeight: 1.5,
-                padding: 8, boxSizing: "border-box", border: "1px solid transparent",
-              }}
-            />
-            <textarea
-              ref={textareaRef}
-              className="leko-script-editor"
-              value={script}
-              onChange={(e) => setScript(e.target.value)}
-              onClick={handleTextareaCursor}
-              onKeyUp={handleTextareaCursor}
-              onSelect={handleTextareaCursor}
-              spellCheck={false}
-              style={{
-                width: "100%", minHeight: 480, fontFamily: "monospace", fontSize: 12.5,
-                border: scriptResult.ошибка ? "1px solid #c0392b" : "1px solid #c7d6cd",
-                borderRadius: 4, padding: 8, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box",
-              }}
-            />
-              </>
-            )}
-            {scriptResult.ошибка && (
-              <div style={{ marginTop: 8, background: "#f7ecdd", borderLeft: "3px solid #8a5a2a", padding: "7px 9px", fontSize: 12 }}>
-                ⚠ {scriptResult.ошибка.message}
-              </div>
-            )}
-            
-            {editorView === "code" && (
-            <details open style={{ marginTop: 10 }}>
-              <summary style={{ fontSize: 11.5, cursor: "pointer", color: "#2f6f4f" }}>Доступные операторы</summary>
-              <p style={{ fontSize: 10.5, color: "#5a6b62", margin: "4px 0 6px" }}>
-                Клик — вставить заготовку строкой ниже того места, где стоит курсор (она выделится — сразу правьте значения). Наведите — подсказка, что оператор делает.
-              </p>
-              <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
-                {OPERATOR_DOCS.map((op) => (
-                  <li key={op.name}>
-                    <button
-                      onClick={() => insertOperator(op)}
-                      title={op.description}
-                      style={{
-                        fontFamily: "monospace", fontSize: 11.5, padding: "2px 7px",
-                        background: "#eef3f0", border: "1px solid #c7d6cd", borderRadius: 3, cursor: "pointer",
-                      }}
-                    >
-                      {op.name}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-            )}
+            {!codeBelow && renderEditor()}
           </>
         )}
       </div>
       <div data-resize="left" onMouseDown={(e) => dragWidth(e, leftW, 1, 280, 900, setLeftW)} onDoubleClick={() => setLeftW(420)} title="Тяните, чтобы изменить ширину (двойной клик — вернуть)"
-        style={{ cursor: codeBelow ? "row-resize" : "col-resize", background: "#c7d6cd", borderLeft: codeBelow ? undefined : "1px solid #b3c5ba", borderRight: codeBelow ? undefined : "1px solid #b3c5ba", borderTop: codeBelow ? "1px solid #b3c5ba" : undefined, borderBottom: codeBelow ? "1px solid #b3c5ba" : undefined, display: onlyDrawing ? "none" : undefined, gridRow: codeBelow ? "2" : undefined, gridColumn: codeBelow ? "1" : undefined, height: codeBelow ? 6 : undefined }} />
-      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: codeBelow ? "100%" : "100vh", gridRow: !onlyDrawing && codeBelow ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow ? "1" : undefined }}>
+        style={{ cursor: "col-resize", background: "#c7d6cd", borderLeft: "1px solid #b3c5ba", borderRight: "1px solid #b3c5ba", display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "2" : undefined }} />
+      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: !onlyDrawing && codeBelow && codeShown ? "100%" : "100vh", gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "3" : undefined }}>
         {/* Панель над чертежом: три строки ФИКСИРОВАННОЙ высоты (инструменты, скачивание, подсказка), полос прокрутки нет —
             иначе при "взятии" детали панель меняла высоту и чертёж прыгал под курсором. */}
         <style>{`.sv-row{scrollbar-width:none;-ms-overflow-style:none}.sv-row::-webkit-scrollbar{display:none}`}</style>
@@ -3288,7 +3298,7 @@ export default function App() {
             <button data-vars-toggle onClick={() => setVarsOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: varsOpen ? "bold" : "normal" }} title="Значения переменных: всё, что считает построение; клик по строке откроет код с расчётом">📋 Переменные</button>
             {hasPieces && <button data-print-toggle onClick={() => setPrintOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: printOpen ? "bold" : "normal" }} title="Печать и скачивание: PDF, DXF, PLT, размеры рулона">🖨 Печать ▾</button>}
             <button data-only-drawing onClick={() => { setOnlyDrawing((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: onlyDrawing ? "bold" : "normal" }} title={onlyDrawing ? "Вернуть левую колонку и правую полоску" : "Спрятать всё, кроме чертежа (удобно при работе в VS Code)"}>{onlyDrawing ? "▤ Показать панели" : "▣ Только чертёж"}</button>
-            <button data-code-below onClick={() => { setCodeBelow((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: codeBelow ? "bold" : "normal" }} title={codeBelow ? "Вернуть панель с кодом влево" : "Открыть код под чертежом: длинные строки и результат рядом"}>{codeBelow ? "⇱ Код слева" : "⇲ Код снизу"}</button>
+            <button data-code-below onClick={() => { if (!codeBelow) { setCodeBelow(true); setCodeShown(true); } else setCodeShown((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: codeBelow && codeShown ? "bold" : "normal" }} title={!codeBelow ? "Открыть код под чертежом: длинные строки и результат рядом" : codeShown ? "Скрыть панель кода" : "Показать панель кода"}>{!codeBelow ? "⇲ Код снизу" : codeShown ? "⤓ Спрятать код" : "⤒ Показать код"}</button>
             {current.rb && (
               <select data-code-target value={codeTarget} onChange={(e) => setCodeTarget(e.target.value as "left" | "vscode")} style={{ flex: "none", fontSize: 12 }}
                 title="Куда открывать код по клику на точку чертежа. Ctrl+клик — в другое место">
@@ -3679,9 +3689,22 @@ export default function App() {
           </div>
         )}
       </div>
+      {!onlyDrawing && codeBelow && codeShown && (
+        <div data-code-panel style={{ gridRow: "2", gridColumn: "1 / -1", borderTop: "1px solid #c7d6cd", background: "#fff", minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 10px", borderBottom: "1px solid #e3ede7" }}>
+            <b style={{ fontSize: 12 }}>Код</b>
+            <span style={{ fontSize: 11, color: "#5a6b62" }}>{current.repoFile ?? current.name}</span>
+            <button data-hide-code onClick={() => { setCodeShown(false); setTimeout(() => fitToWindow(), 80); }} style={{ marginLeft: "auto", fontSize: 11 }}>Скрыть ▶</button>
+          </div>
+          <div style={{ flex: 1, overflow: "auto", padding: "4px 10px 10px" }}>{renderEditor()}</div>
+        </div>
+      )}
     </div>
   );
 }
+
+
+
 
 
 
