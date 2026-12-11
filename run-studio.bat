@@ -38,21 +38,21 @@ if not "%~1"=="updated" (
   set "BASE="
   for /f "usebackq delims=" %%d in (`node -p "try{JSON.parse(require('fs').readFileSync('apps/studio/.studio-watch.json','utf8')).dir||''}catch(e){''}"`) do set "BASE=%%d"
   if defined BASE if exist "!BASE!\.git" (
+    rem Сначала фиксируем то, что мастерская сохранила сама (рисунки и модели), —
+    rem иначе git pull откажется работать с несохранёнными правками
+    git -C "!BASE!" config user.name >nul 2>&1 || git -C "!BASE!" config user.name "Мастерская СтройКрой"
+    git -C "!BASE!" config user.email >nul 2>&1 || git -C "!BASE!" config user.email "studio@stroykroy.local"
+    git -C "!BASE!" add images >nul 2>&1
+    git -C "!BASE!" add "модели.json" >nul 2>&1
+    git -C "!BASE!" diff --cached --quiet
+    if errorlevel 1 git -C "!BASE!" commit -m "рисунки и модели" >nul 2>&1
     echo Получаю обновления базы алгоритмов и моделей...
-    git -C "!BASE!" pull --ff-only
+    git -C "!BASE!" pull --rebase --autostash
     if errorlevel 1 (
       echo.
       echo Базу обновить не удалось: нет интернета или есть несохранённые правки.
       echo Если не получится, напишите разработчику.
       echo.
-    )
-    rem Рисунки, сохранённые в базу (при загрузке или кнопкой), отправляем без VS Code
-    git -C "!BASE!" add images >nul 2>&1
-    git -C "!BASE!" diff --cached --quiet
-    if errorlevel 1 (
-      git -C "!BASE!" config user.name >nul 2>&1 || git -C "!BASE!" config user.name "Мастерская СтройКрой"
-      git -C "!BASE!" config user.email >nul 2>&1 || git -C "!BASE!" config user.email "studio@stroykroy.local"
-      git -C "!BASE!" commit -m "рисунки для сайта" >nul 2>&1
     )
     rem Отправляем всегда: коммит мог быть сделан в прошлый раз, а push тогда не прошёл
     echo Отправляю изменения базы...
@@ -99,6 +99,7 @@ call npm run dev --workspace=apps/studio -- --open
 echo.
 echo Мастерская остановлена. Окно закроется само.
 "%SystemRoot%\System32\timeout.exe" /t 30
+
 
 
 
