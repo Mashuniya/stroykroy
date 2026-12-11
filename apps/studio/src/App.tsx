@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1077,7 +1077,8 @@ export default function App() {
   function openFromCatalog(baseId: string, picked: Record<string, string>) {
     setConstructions((prev) => prev.map((c) => (c.id === baseId ? { ...c, attached: picked } : c)));
     setCurrentId(baseId);
-    setUserView(true);
+    // для себя показываем ВСЕ мерки: режим «Пользователь» (только отмеченные) включается кнопкой, а не сам
+    setUserView(false);
     setTab("measurements");
   }
   /** Фото элемента (рукав и т. п.): показываются на сайте, когда элемент выбран. */
