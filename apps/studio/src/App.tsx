@@ -2825,6 +2825,8 @@ export default function App() {
               const otherKeys: string[] = Array.from(new Set<string>([
                 ...(MEASUREMENT_ORDER as string[]),
                 ...(stdFig ? Object.keys(stdFig.measurements) : []),
+                ...(figure ? Object.keys(figure.measurements) : []),
+                ...Object.keys(M as unknown as Record<string, number>),
               ])).filter((k) => k !== "rz1" && k !== "rz16");
               otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
               const measureKeys: string[] = ["rz1", "rz16", ...otherKeys];
