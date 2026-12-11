@@ -1,4 +1,4 @@
-import { NeckThumbs } from "./NeckThumbs";
+﻿import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -2336,6 +2336,9 @@ export default function App() {
   // Панель кода внизу: её видно/скрыто отдельно от режима
   const [codeShown, setCodeShown] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.codeShown") !== "0"; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.codeShown", codeShown ? "1" : "0"); } catch { /* ok */ } }, [codeShown]);
+  // Высота нижней панели кода: тянется за верхнюю границу
+  const [codeH, setCodeH] = useState<number>(() => { try { return Math.max(160, Number(localStorage.getItem("stroykroy.codeH")) || 380); } catch { return 380; } });
+  useEffect(() => { try { localStorage.setItem("stroykroy.codeH", String(codeH)); } catch { /* ok */ } }, [codeH]);
   // «Только чертёж»: прячет левую колонку и правую полоску, остаётся чертёж с панелью над ним (запоминается в браузере)
   const [onlyDrawing, setOnlyDrawing] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.onlyDrawing") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.onlyDrawing", onlyDrawing ? "1" : "0"); } catch { /* ok */ } }, [onlyDrawing]);
@@ -2501,7 +2504,7 @@ export default function App() {
   );
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow && codeShown ? "minmax(0, 1fr) 380px" : undefined, height: "100vh", fontFamily: "sans-serif" }}>
+    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow && codeShown ? `minmax(0, 1fr) ${codeH}px` : undefined, height: "100vh", fontFamily: "sans-serif" }}>
       {modalText && (
         <div data-modal style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div role="dialog" style={{ background: "#fff", borderRadius: 8, padding: 20, maxWidth: 520, boxShadow: "0 8px 30px rgba(0,0,0,.3)" }}>
@@ -3691,6 +3694,15 @@ export default function App() {
       </div>
       {!onlyDrawing && codeBelow && codeShown && (
         <div data-code-panel style={{ gridRow: "2", gridColumn: "1 / -1", borderTop: "1px solid #c7d6cd", background: "#fff", minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div data-resize="code" title="Тяните, чтобы изменить высоту панели кода (двойной клик — сбросить)" onDoubleClick={() => setCodeH(380)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY, startH = codeH;
+              const move = (ev: MouseEvent) => { const h = Math.min(Math.max(startH - (ev.clientY - startY), 140), Math.max(200, window.innerHeight - 220)); setCodeH(h); };
+              const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); setTimeout(() => fitToWindow(), 60); };
+              document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+            }}
+            style={{ height: 6, cursor: "row-resize", background: "#c7d6cd", borderBottom: "1px solid #b3c5ba", flexShrink: 0 }} />
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 10px", borderBottom: "1px solid #e3ede7" }}>
             <b style={{ fontSize: 12 }}>Код</b>
             <span style={{ fontSize: 11, color: "#5a6b62" }}>{current.repoFile ?? current.name}</span>
@@ -3702,6 +3714,7 @@ export default function App() {
     </div>
   );
 }
+
 
 
 
