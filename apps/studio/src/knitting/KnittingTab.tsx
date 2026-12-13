@@ -1873,6 +1873,11 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   }, [pieces, gauge, foldMap, ribDetails, ribGauge]);
 
   const sel: PieceAnalysis | undefined = analyses[Math.min(selected, Math.max(0, analyses.length - 1))];
+  /** Выбранная деталь вяжется резинкой — тогда в блоке каретки показываем её настройки. */
+  const selRib = Boolean(sel && ribDetails[sel.name]);
+  /** Плотность выбранной детали: у резинки свои ряды. */
+  const selGauge: Gauge =
+    sel && selRib && ribGauge.rowsPer10 > 0 ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
   const invalidGauge = !(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0);
   const fitCount = analyses.filter((a) => a.fits).length;
   const assignment = sel ? assignments[sel.name] : undefined;
@@ -2522,7 +2527,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   </div>
                   <PieceChart
                     analysis={sel}
-                    gauge={gauge}
+                    gauge={selGauge}
                     ayab={pattern}
                     placement={placement}
                     showAyab={showAyab}
