@@ -429,7 +429,17 @@ function loadMachine(constructionId: string, name?: string): MachineSettings {
     ) {
       return preset();
     }
-    return value;
+    // Часть полей могла появиться позже ввода: пустые добираем из пресета, введённое руками не трогаем.
+    const fallback = preset();
+    const pick = (mine: string, presetValue: string): string => mine || presetValue;
+    return {
+      carriage: pick(value.carriage, fallback.carriage),
+      ribber: pick(value.ribber, fallback.ribber),
+      mode: pick(value.mode, fallback.mode),
+      ribCarriage: pick(value.ribCarriage, fallback.ribCarriage),
+      ribRibber: pick(value.ribRibber, fallback.ribRibber),
+      ribMode: pick(value.ribMode, fallback.ribMode),
+    };
   } catch {
     return preset();
   }
