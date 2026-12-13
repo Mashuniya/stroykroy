@@ -146,6 +146,32 @@
   color: var(--kn-muted);
 }
 
+.kn-machine-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 2px 0 8px;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-machine-badges span {
+  padding: 3px 8px;
+  border: 1px solid var(--kn-line);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.kn-machine-badges b {
+  color: var(--kn-ink);
+  font-weight: 700;
+}
+
+.kn-machine-gauge {
+  margin-top: 8px;
+}
+
 .kn-pieces {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
@@ -343,6 +369,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.kn-sym-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--kn-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kn-sym-toggle input {
+  margin: 0;
+}
+
 .kn-link {
   border: 0;
   background: none;
@@ -387,6 +427,22 @@
 .kn-shape-mirror {
   fill: rgba(63, 107, 82, 0.07);
   stroke-dasharray: 3 3;
+}
+
+/* Внутренние линии детали: щели для лап, разрезы */
+.kn-shape-inner {
+  fill: none;
+  stroke: #b4552d;
+  stroke-width: 2;
+  stroke-dasharray: 4 2;
+  stroke-linecap: round;
+}
+
+/* Подпись у внутренней линии: номер ряда и сколько петель закрыть */
+.kn-chart-rowlabel {
+  font-size: 3px;
+  font-weight: 600;
+  fill: #b4552d;
 }
 
 .kn-legend {
@@ -917,23 +973,32 @@
   }
 
   .kn-print-table th:nth-child(1) {
-    width: 8%;
+    width: 6%;
   }
 
   .kn-print-table th:nth-child(2) {
-    width: 16%;
+    width: 10%;
   }
 
   .kn-print-table th:nth-child(3) {
-    width: 18%;
+    width: 14%;
   }
 
   .kn-print-table th:nth-child(4) {
-    width: 32%;
+    width: 14%;
   }
 
   .kn-print-table th:nth-child(5) {
     width: 26%;
+  }
+
+  .kn-print-table th:nth-child(6) {
+    width: 30%;
+  }
+
+  .kn-print-table td:nth-child(6) {
+    font-size: 6.5pt;
+    white-space: nowrap;
   }
 
   .kn-print-check-col {

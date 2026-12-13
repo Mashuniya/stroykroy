@@ -8,10 +8,21 @@ import {
   type PieceAnalysis,
   type PieceLike,
 } from "./engine";
-import { parseDak, toBitPattern } from "./dakImport";
 import "./knitting.css";
 
-const GAUGE_KEY = "stroykroy.knitting.gauge.v1";
+const GAUGE_KEY = (constructionId: string) =>
+  `stroykroy.knitting.gauge.${constructionId || "default"}`;
+/** Прежний ключ: плотность была одна на все построения — нужен один раз, чтобы перенести значение. */
+const GAUGE_KEY_LEGACY = "stroykroy.knitting.gauge.v1";
+/** Ряды резинки: у резинки своя посадка по длине, ширина по-прежнему считается по глади. */
+const RIB_GAUGE_KEY = (constructionId: string) =>
+  `stroykroy.knitting.ribgauge.${constructionId || "default"}`;
+/** Какие детали вяжутся резинкой: у них ряды считаются по плотности резинки. */
+const RIB_DETAILS_KEY = (constructionId: string) =>
+  `stroykroy.knitting.rib.${constructionId || "default"}`;
+const MACHINE_KEY = (constructionId: string) =>
+  `stroykroy.knitting.machine.${constructionId || "default"}`;
+
 const FOLD_KEY = (constructionId: string) => `stroykroy.knitting.fold.${constructionId || "default"}`;
 const ALL_ROWS_KEY = "stroykroy.knitting.allRows.v1";
 const CHECKS_KEY = (constructionId: string) => `stroykroy.knitting.checks.${constructionId || "default"}`;
@@ -195,6 +206,10 @@ interface TechRow {
   stitches: number;
   widthCm: number;
   delta: number | null;
+  /** Изменение по левой/правой кромке — его и пишем в Δ, без суммы на две стороны. */
+  leftDelta: number | null;
+  rightDelta: number | null;
+  centerStitches: number | null;
   op: Op;
   center: boolean;
 }
@@ -208,6 +223,112 @@ const OP_LABEL: Record<Op, string> = {
   none: "—",
 };
 
+/**
+ * План по рядам. Прибавки накапливаются: одиночная +1 не выполняется,
+ * переносится на следующий ряд и превращается в «по 1 с двух сторон».
+ */
+function buildTechRows(
+  analysis: PieceAnalysis,
+  ops: Record<string, Op>,
+  partialShoulder: boolean,
+  allRows: boolean,
+  smoothIncreases: boolean,
+  visibleOnly = true,
+): TechRow[] {
+  const shoulderStart =
+    analysis.changes.find((c) => c.center)?.row ?? Math.floor(analysis.rows * 0.85);
+  const changeByRow = new Map(analysis.changes.map((c) => [c.row, c]));
+  const rows: TechRow[] = analysis.rowWidths.map((r, i) => {
+    const prev = i === 0 ? null : analysis.rowWidths[i - 1];
+    const delta = prev ? r.stitches - prev.stitches : null;
+    const center = changeByRow.get(r.row)?.center ?? false;
+    const explicit = ops[r.row];
+    const op: Op =
+      explicit ??
+      (center
+        ? "center"
+        : partialShoulder && delta !== null && delta !== 0 && r.row >= shoulderStart
+          ? "part"
+          : defaultOp(delta, center));
+    return {
+      row: r.row,
+      stitches: r.stitches,
+      widthCm: r.widthCm,
+      delta,
+      leftDelta: prev ? (r.leftStitches ?? 0) - (prev.leftStitches ?? 0) : null,
+      rightDelta: prev ? (r.rightStitches ?? 0) - (prev.rightStitches ?? 0) : null,
+      centerStitches: changeByRow.get(r.row)?.centerStitches ?? null,
+      op,
+      center,
+    };
+  });
+
+  // Пишем сразу по 2 ряда: операция только на чётном ряду,
+  // одинаково с двух сторон. +3 значит по 3 слева и справа.
+  if (smoothIncreases) {
+    let planned = rows[0]?.stitches ?? 0;
+    let phaseStart = planned;
+    let phaseDir = 0;
+    for (let i = 0; i < rows.length; i += 2) {
+      const a = rows[i];
+      const b = rows[i + 1];
+      if (!a) break;
+      a.stitches = planned;
+      a.delta = 0;
+      a.leftDelta = 0;
+      a.rightDelta = 0;
+      a.op = "none";
+      if (!b) break;
+      if (b.center || b.op === "bind" || b.op === "part") {
+        planned = b.stitches;
+        phaseStart = planned;
+        phaseDir = 0;
+        continue;
+      }
+      const targetEnd = b.stitches;
+      const net = targetEnd - phaseStart;
+      if (phaseDir === 0 && Math.abs(net) >= 2) {
+        phaseDir = Math.sign(net);
+      } else if (phaseDir !== 0 && Math.sign(net) !== phaseDir && Math.abs(net) >= 6) {
+        phaseDir = Math.sign(net);
+        phaseStart = planned;
+      }
+      const change = targetEnd - planned;
+      let perSide = 0;
+      if (phaseDir > 0 && change > 0) perSide = Math.floor(change / 2);
+      else if (phaseDir < 0 && change < 0) perSide = Math.ceil(change / 2);
+      b.stitches = planned + perSide * 2;
+      b.delta = perSide;
+      b.leftDelta = perSide;
+      b.rightDelta = perSide;
+      b.op = perSide > 0 ? "inc" : perSide < 0 ? "dec" : "none";
+      planned = b.stitches;
+    }
+  }
+
+  // На плоском участке не дёргаем ширину на 1 петлю: если план уже 152,
+  // а контур 153 — оставляем 152, пока не начнётся реальное изменение.
+  let heldWidth = rows[0]?.stitches ?? 0;
+  for (const row of rows) {
+    if (
+      row.op === "none" &&
+      (row.delta ?? 0) === 0 &&
+      Math.abs(row.stitches - heldWidth) <= 1
+    ) {
+      row.stitches = heldWidth;
+    } else {
+      heldWidth = row.stitches;
+    }
+  }
+
+  const visibleRows = smoothIncreases && visibleOnly ? rows.filter((r) => r.row % 2 === 0 || r.center) : rows;
+  if (allRows) return visibleRows;
+  const changeRows = new Set(analysis.changes.map((c) => c.row));
+  return visibleRows.filter(
+    (r) => r.row === 1 || changeRows.has(r.row) || (r.delta !== null && r.delta !== 0) || r.center,
+  );
+}
+
 /** Предложение по умолчанию: горловина — центр, крупное — закрыть, мелкое — убавить/прибавить. */
 function defaultOp(delta: number | null, center = false): Op {
   if (center) return "center";
@@ -218,18 +339,190 @@ function defaultOp(delta: number | null, center = false): Op {
 
 const DEFAULT_GAUGE: Gauge = { stsPer10: 22, rowsPer10: 30, needles: 200 };
 
-function loadGauge(): Gauge {
+/**
+ * Плотность, подготовленная для конкретного построения по названию.
+ * Подставляется только пока у построения нет своей сохранённой плотности; введённое руками важнее.
+ */
+const GAUGE_PRESETS: Record<string, Gauge> = {
+  "Жилет-Лайту": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
+};
+
+/** Ряды резинки: 0 — считать по плотности глади. */
+interface RibGauge {
+  rowsPer10: number;
+}
+
+const DEFAULT_RIB_GAUGE: RibGauge = { rowsPer10: 0 };
+
+const RIB_GAUGE_PRESETS: Record<string, RibGauge> = {
+  // Проба резинки 2×2 «через 1», осн. 5 / прист. 5: 30 рядов на 7 см.
+  "Жилет-Лайту": { rowsPer10: 42.9 },
+};
+
+/** Детали, которые вяжутся резинкой: у них ряды берутся из плотности резинки. */
+const RIB_DETAIL_PRESETS: Record<string, Record<string, boolean>> = {
+  "Жилет-Лайту": { "Низ": true, "Воротник": true, "Рукав": true },
+};
+
+interface MachineSettings {
+  /** Гладь: плотность основной каретки — «5.1», «6», «7.2». */
+  carriage: string;
+  /** Гладь: каретка риббера KR850 (обычно не участвует). */
+  ribber: string;
+  /** Гладь: режим, кнопки, положение рычагов. */
+  mode: string;
+  /** Резинка: своя плотность основной каретки при том же числе петель. */
+  ribCarriage: string;
+  /** Резинка: плотность каретки риббера KR850. */
+  ribRibber: string;
+  /** Резинка: режим и раскладка игл. */
+  ribMode: string;
+}
+
+const EMPTY_MACHINE: MachineSettings = {
+  carriage: "",
+  ribber: "",
+  mode: "",
+  ribCarriage: "",
+  ribRibber: "",
+  ribMode: "",
+};
+
+/** Настройки машины, подготовленные для конкретного построения. */
+const MACHINE_PRESETS: Record<string, MachineSettings> = {
+  "Жилет-Лайту": {
+    carriage: "8",
+    ribber: "",
+    mode: "",
+    ribCarriage: "5",
+    ribRibber: "5",
+    ribMode: "2×2 через 1",
+  },
+};
+
+function loadMachine(constructionId: string, name?: string): MachineSettings {
+  const preset = (): MachineSettings => {
+    const p = name ? MACHINE_PRESETS[name.trim()] : undefined;
+    return p ? { ...p } : { ...EMPTY_MACHINE };
+  };
   try {
-    const raw = localStorage.getItem(GAUGE_KEY);
-    if (!raw) return { ...DEFAULT_GAUGE };
-    const p = JSON.parse(raw) as Partial<Gauge>;
-    return {
-      stsPer10: Number(p.stsPer10) > 0 ? Number(p.stsPer10) : DEFAULT_GAUGE.stsPer10,
-      rowsPer10: Number(p.rowsPer10) > 0 ? Number(p.rowsPer10) : DEFAULT_GAUGE.rowsPer10,
-      needles: Number(p.needles) > 0 ? Math.round(Number(p.needles)) : DEFAULT_GAUGE.needles,
+    const raw = localStorage.getItem(MACHINE_KEY(constructionId));
+    if (!raw) return preset();
+    const p = JSON.parse(raw) as Partial<MachineSettings>;
+    const str = (v: unknown): string => (typeof v === "string" ? v : "");
+    const value: MachineSettings = {
+      carriage: str(p.carriage),
+      ribber: str(p.ribber),
+      mode: str(p.mode),
+      ribCarriage: str(p.ribCarriage),
+      ribRibber: str(p.ribRibber),
+      ribMode: str(p.ribMode),
     };
+    // Всё пустое — автосохранение страницы, а не ввод человека: показываем подготовленные значения.
+    if (
+      !value.carriage &&
+      !value.ribber &&
+      !value.mode &&
+      !value.ribCarriage &&
+      !value.ribRibber &&
+      !value.ribMode
+    ) {
+      return preset();
+    }
+    return value;
+  } catch {
+    return preset();
+  }
+}
+
+function saveMachine(constructionId: string, value: MachineSettings): void {
+  try {
+    localStorage.setItem(MACHINE_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
+function readGauge(raw: string): Gauge {
+  const p = JSON.parse(raw) as Partial<Gauge>;
+  return {
+    stsPer10: Number(p.stsPer10) > 0 ? Number(p.stsPer10) : DEFAULT_GAUGE.stsPer10,
+    rowsPer10: Number(p.rowsPer10) > 0 ? Number(p.rowsPer10) : DEFAULT_GAUGE.rowsPer10,
+    needles: Number(p.needles) > 0 ? Math.round(Number(p.needles)) : DEFAULT_GAUGE.needles,
+  };
+}
+
+function loadGauge(constructionId: string, name?: string): Gauge {
+  try {
+    const raw = localStorage.getItem(GAUGE_KEY(constructionId));
+    if (raw) return readGauge(raw);
+    // Пока у построения нет своей плотности — берём подготовленную для него.
+    const preset = name ? GAUGE_PRESETS[name.trim()] : undefined;
+    if (preset) return { ...preset };
+    // Плотность, введённая до разделения ключей, была общей: при первом открытии отдаём её построению.
+    const legacy = localStorage.getItem(GAUGE_KEY_LEGACY);
+    if (legacy) {
+      localStorage.setItem(GAUGE_KEY(constructionId), legacy);
+      return readGauge(legacy);
+    }
+    return { ...DEFAULT_GAUGE };
   } catch {
     return { ...DEFAULT_GAUGE };
+  }
+}
+
+function saveGauge(constructionId: string, value: Gauge): void {
+  try {
+    localStorage.setItem(GAUGE_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно — расчёт всё равно работает */
+  }
+}
+
+function loadRibGauge(constructionId: string, name?: string): RibGauge {
+  try {
+    const raw = localStorage.getItem(RIB_GAUGE_KEY(constructionId));
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<RibGauge>;
+      const rows = Number(p.rowsPer10);
+      if (rows > 0) return { rowsPer10: rows };
+    }
+    const preset = name ? RIB_GAUGE_PRESETS[name.trim()] : undefined;
+    return preset ? { ...preset } : { ...DEFAULT_RIB_GAUGE };
+  } catch {
+    return { ...DEFAULT_RIB_GAUGE };
+  }
+}
+
+function saveRibGauge(constructionId: string, value: RibGauge): void {
+  try {
+    localStorage.setItem(RIB_GAUGE_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
+function loadRibDetails(constructionId: string, name?: string): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(RIB_DETAILS_KEY(constructionId));
+    if (raw) {
+      const p = JSON.parse(raw) as Record<string, unknown>;
+      const out: Record<string, boolean> = {};
+      for (const key of Object.keys(p)) if (p[key]) out[key] = true;
+      if (Object.keys(out).length > 0) return out;
+    }
+    const preset = name ? RIB_DETAIL_PRESETS[name.trim()] : undefined;
+    return preset ? { ...preset } : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRibDetails(constructionId: string, value: Record<string, boolean>): void {
+  try {
+    localStorage.setItem(RIB_DETAILS_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно */
   }
 }
 
@@ -495,14 +788,67 @@ function fmt(n: number): string {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n);
 }
 
-function cm(n: number): string {
-  return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n)} см`;
+function signed(n: number): string {
+  return n > 0 ? `+${fmt(n)}` : `−${fmt(Math.abs(n))}`;
 }
 
-/** «53 + 53» — справа + слева, как пишут для машины. */
-function splitLabel(total: number): string {
-  const { right, left } = splitNeedles(total);
-  return `${fmt(right)} + ${fmt(left)}`;
+/** Одна и та же прибавка с двух сторон: +3 значит по 3 слева и справа. */
+function perSideText(n: number | null): string {
+  return n === null || n === 0 ? "—" : signed(n);
+}
+
+/** Компактная Δ для печати: колонка узкая, строки не должны переноситься. */
+function edgeDeltaShort(
+  left: number | null,
+  right: number | null,
+  center: boolean,
+  centerStitches: number | null,
+  total: number | null,
+  symmetric = true,
+): string {
+  if (center) {
+    const n = centerStitches ?? (total === null ? 0 : Math.abs(total));
+    return n ? `центр ${fmt(n)}` : "—";
+  }
+  if (symmetric && total) {
+    if (Math.abs(total) === 1) return signed(total);
+    return `по ${fmt(Math.max(1, Math.round(Math.abs(total) / 2)))}`;
+  }
+  const l = left ?? 0;
+  const r = right ?? 0;
+  if (!l && !r) return total ? signed(total) : "—";
+  if (l && r) return l === r ? `по ${fmt(Math.abs(l))}` : `${signed(l)} л, ${signed(r)} п`;
+  return l ? `${signed(l)} лев` : `${signed(r)} спр`;
+}
+function edgeDeltaText(
+  left: number | null,
+  right: number | null,
+  center: boolean,
+  centerStitches: number | null,
+  total: number | null,
+  symmetric = true,
+): string {
+  if (center) {
+    const n = centerStitches ?? (total === null ? 0 : Math.abs(total));
+    return n ? `центр ${fmt(n)}` : "—";
+  }
+  if (symmetric && total) {
+    if (Math.abs(total) === 1) return signed(total);
+    return `по ${fmt(Math.max(1, Math.round(Math.abs(total) / 2)))}`;
+  }
+  const l = left ?? 0;
+  const r = right ?? 0;
+  if (!l && !r) return total ? signed(total) : "—";
+  if (l && r) {
+    return l === r
+      ? `${signed(l)} по обеим`
+      : `${signed(l)} слева, ${signed(r)} справа`;
+  }
+  return l ? `${signed(l)} слева` : `${signed(r)} справа`;
+}
+
+function cm(n: number): string {
+  return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n)} см`;
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -511,15 +857,6 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error ?? new Error("read error"));
     reader.readAsDataURL(file);
-  });
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("read error"));
-    reader.readAsDataURL(blob);
   });
 }
 
@@ -624,7 +961,14 @@ export interface KnittingTabProps {
 }
 
 export default function KnittingTab({ pieces, title, constructionId }: KnittingTabProps) {
-  const [gauge, setGauge] = useState<Gauge>(loadGauge);
+  const [gauge, setGauge] = useState<Gauge>(() => loadGauge(constructionId, title));
+  const [machine, setMachine] = useState<MachineSettings>(() => loadMachine(constructionId, title));
+  const [ribGauge, setRibGauge] = useState<RibGauge>(() => loadRibGauge(constructionId, title));
+  const [ribDetails, setRibDetails] = useState<Record<string, boolean>>(() =>
+    loadRibDetails(constructionId, title),
+  );
+  const symmetricDelta = true;
+  const [fineGrid, setFineGrid] = useState(true);
   const [selected, setSelected] = useState(0);
   const [foldMap, setFoldMap] = useState<Record<string, boolean>>(() => loadFold(constructionId));
   const [full, setFull] = useState(false);
@@ -1458,12 +1802,20 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(GAUGE_KEY, JSON.stringify(gauge));
-    } catch {
-      /* хранилище недоступно — расчёт всё равно работает */
-    }
-  }, [gauge]);
+    saveGauge(constructionId, gauge);
+  }, [gauge, constructionId]);
+
+  useEffect(() => {
+    saveRibGauge(constructionId, ribGauge);
+  }, [ribGauge, constructionId]);
+
+  useEffect(() => {
+    saveRibDetails(constructionId, ribDetails);
+  }, [ribDetails, constructionId]);
+
+  useEffect(() => {
+    saveMachine(constructionId, machine);
+  }, [machine, constructionId]);
 
   useEffect(() => {
     setSelected(0);
@@ -1472,8 +1824,12 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     setOps(loadOps(constructionId));
     setPartialShoulder(loadPartial(constructionId));
     setAyabState(loadAyabState(constructionId));
+    setMachine(loadMachine(constructionId, title));
+    setGauge(loadGauge(constructionId, title));
+    setRibGauge(loadRibGauge(constructionId, title));
+    setRibDetails(loadRibDetails(constructionId, title));
     setAyabError(null);
-  }, [constructionId]);
+  }, [constructionId, title]);
 
   useEffect(() => {
     try {
@@ -1498,15 +1854,17 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
 
   const analyses = useMemo(() => {
     if (!(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0)) return [];
-    return pieces.map((p) => analyzePiece(p, gauge, foldMap[p.name] ?? detectFold(p.name)));
-  }, [pieces, gauge, foldMap]);
+    return pieces.map((p) => {
+      // У деталей из резинки ряды свои: ширина по-прежнему по глади, длина — по резинке.
+      const rib = ribDetails[p.name] && ribGauge.rowsPer10 > 0;
+      const g = rib ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
+      return analyzePiece(p, g, foldMap[p.name] ?? detectFold(p.name));
+    });
+  }, [pieces, gauge, foldMap, ribDetails, ribGauge]);
 
   const sel: PieceAnalysis | undefined = analyses[Math.min(selected, Math.max(0, analyses.length - 1))];
   const invalidGauge = !(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0);
   const fitCount = analyses.filter((a) => a.fits).length;
-  const shoulderStart = sel
-    ? (sel.changes.find((c) => c.center)?.row ?? Math.floor(sel.rows * 0.85))
-    : 0;
   const assignment = sel ? assignments[sel.name] : undefined;
   const pattern = assignment ? library.find((p) => p.id === assignment.patternId) : undefined;
   const placement = assignment?.placement ?? DEFAULT_PLACEMENT;
@@ -1586,33 +1944,10 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     return () => window.removeEventListener("message", onMessage);
   }, [sel, library, assignments, constructionId, analyses]);
 
-  const rowList: TechRow[] = (() => {
-    if (!sel) return [];
-    const changeByRow = new Map(sel.changes.map((c) => [c.row, c]));
-    if (!allRows) {
-      return sel.changes.map((c) => ({
-        row: c.row,
-        stitches: c.stitches,
-        widthCm: sel.rowWidths[c.row - 1]?.widthCm ?? 0,
-        delta: c.delta,
-        op: opFor(sel.name, c.row, c.delta, c.center),
-        center: c.center,
-      }));
-    }
-    const widths = sel.rowWidths;
-    return widths.map((r, i) => {
-      const delta = i === 0 ? null : r.stitches - widths[i - 1].stitches;
-      const center = changeByRow.get(r.row)?.center ?? false;
-      return {
-        row: r.row,
-        stitches: r.stitches,
-        widthCm: r.widthCm,
-        delta,
-        op: opFor(sel.name, r.row, delta, center),
-        center,
-      };
-    });
-  })();
+  const rowList: TechRow[] = useMemo(
+    () => (sel ? buildTechRows(sel, ops[sel.name] ?? {}, partialShoulder, allRows, symmetricDelta, true) : []),
+    [sel, ops, partialShoulder, allRows, symmetricDelta],
+  );
   const selectedName = sel?.name;
   const checkedCount = selectedName
     ? rowList.filter((r) => checks[selectedName]?.[r.row]).length
@@ -1641,14 +1976,6 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     });
   }
 
-  function opFor(name: string, row: number, delta: number | null, center = false): Op {
-    const explicit = ops[name]?.[row];
-    if (explicit) return explicit;
-    if (center) return "center";
-    if (partialShoulder && row >= shoulderStart) return "part";
-    return defaultOp(delta, center);
-  }
-
   function changePartial(value: boolean) {
     setPartialShoulder(value);
     savePartial(constructionId, value);
@@ -1656,57 +1983,15 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
 
   async function importAyab(file: File) {
     setAyabError(null);
-    if (!sel) return;
-    const dakFile = /\.(pat|stp)$/i.test(file.name);
-    if (!dakFile && !/\.png$/i.test(file.name) && file.type !== "image/png") {
-      setAyabError("Нужен PNG из AYAB Studio или схема машины .pat / .stp.");
+    if (!/\.png$/i.test(file.name) && file.type !== "image/png") {
+      setAyabError("Нужен PNG — AYAB читает рисунок в PNG.");
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setAyabError("Файл больше 2 МБ — для рисунка это слишком много.");
+      setAyabError("Файл больше 2 МБ — для рисунка AYAB это слишком много.");
       return;
     }
-
-    if (dakFile) {
-      try {
-        const parsed = parseDak(new Uint8Array(await file.arrayBuffer()));
-        const bits = toBitPattern(parsed);
-        if (bits.width > 200) {
-          setAyabError("Ширина " + bits.width + " петель — AYAB принимает не больше 200 игл.");
-          return;
-        }
-        // AYAB: петля — чёрный пиксель, фон — белый
-        const rgba = new Uint8ClampedArray(bits.width * bits.height * 4);
-        for (let i = 0; i < bits.width * bits.height; i++) {
-          const dark = bits.bits[i] === 1;
-          rgba[i * 4] = dark ? 0 : 255;
-          rgba[i * 4 + 1] = dark ? 0 : 255;
-          rgba[i * 4 + 2] = dark ? 0 : 255;
-          rgba[i * 4 + 3] = 255;
-        }
-        const dataUrl = await blobToDataUrl(await encodeMonoPng(bits.width, bits.height, rgba));
-        const createdDak: LibraryPattern = {
-          id: newPatternId(),
-          dataUrl,
-          width: bits.width,
-          height: bits.height,
-          name: file.name.replace(/\.(pat|stp)$/i, "") || "схема",
-          createdAt: Date.now(),
-        };
-        const lib = [...library, createdDak];
-        const asg: Assignments = {
-          ...assignments,
-          [sel.name]: { patternId: createdDak.id, placement: assignment?.placement ?? { ...DEFAULT_PLACEMENT } },
-        };
-        if (commitAyab(lib, asg)) {
-          setShowAyab(true);
-          setAyabError(null);
-        }
-      } catch (e) {
-        setAyabError(e instanceof Error ? e.message : "Не удалось прочитать схему .pat / .stp.");
-      }
-      return;
-    }
+    if (!sel) return;
 
     try {
       const dataUrl = await readFileAsDataUrl(file);
@@ -1754,14 +2039,6 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
       setAyabState({ library, assignments: next });
       setAyabError(null);
     }
-  }
-
-  function deleteFromLibrary(id: string, name: string) {
-    if (!window.confirm("Удалить рисунок «" + name + "» из библиотеки? Он исчезнет со всех деталей.")) return;
-    const nextLibrary = library.filter((p) => p.id !== id);
-    const nextAssignments: Assignments = {};
-    for (const [piece, a] of Object.entries(assignments)) if (a.patternId !== id) nextAssignments[piece] = a;
-    if (commitAyab(nextLibrary, nextAssignments)) setAyabError(null);
   }
 
   async function downloadAyab() {
@@ -1978,6 +2255,15 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
           </div>
         </header>
 
+        <div className="kn-machine-badges" aria-label="Настройки вязальной машины">
+          <span>Гладь — каретка: <b>{machine.carriage || "—"}</b></span>
+          <span>
+            Резинка — каретка: <b>{machine.ribCarriage || "—"}</b>, риббер:{" "}
+            <b>{machine.ribRibber || "—"}</b>
+          </span>
+          {machine.ribMode && <span>Режим: <b>{machine.ribMode}</b></span>}
+        </div>
+
         <section className="kn-gauge" aria-label="Плотность вязания">
           <label className="kn-field">
             <span>Петли / 10 см</span>
@@ -2011,6 +2297,87 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
               inputMode="numeric"
               value={gauge.needles || ""}
               onChange={(e) => setGauge((g) => ({ ...g, needles: Math.round(num(e.target.value)) }))}
+            />
+          </label>
+          <label className="kn-field">
+            <span>Ряды резинки / 10 см</span>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              inputMode="decimal"
+              placeholder="как у глади"
+              value={ribGauge.rowsPer10 || ""}
+              onChange={(e) => setRibGauge({ rowsPer10: num(e.target.value) })}
+            />
+          </label>
+        </section>
+        <p className="kn-hint">
+          <b>Гладь</b> — корпус: своя плотность каретки, риббер обычно не участвует.
+        </p>
+        <section className="kn-gauge kn-machine-gauge" aria-label="Настройки машины для глади">
+          <label className="kn-field">
+            <span>Плотность каретки</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="например, 5.1"
+              value={machine.carriage}
+              onChange={(e) => setMachine((m) => ({ ...m, carriage: e.target.value }))}
+            />
+          </label>
+          <label className="kn-field">
+            <span>Плотность риббера</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="например, 4.2"
+              value={machine.ribber}
+              onChange={(e) => setMachine((m) => ({ ...m, ribber: e.target.value }))}
+            />
+          </label>
+          <label className="kn-field">
+            <span>Кнопки / режим</span>
+            <input
+              type="text"
+              placeholder="например, пресс, 2×2"
+              value={machine.mode}
+              onChange={(e) => setMachine((m) => ({ ...m, mode: e.target.value }))}
+            />
+          </label>
+        </section>
+        <p className="kn-hint">
+          <b>Резинка</b> — низ, воротник, рукава: число петель то же, а плотность на каретках
+          другая, поэтому она записывается отдельно.
+        </p>
+        <section className="kn-gauge kn-machine-gauge" aria-label="Настройки машины для резинки">
+          <label className="kn-field">
+            <span>Плотность каретки</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="например, 5"
+              value={machine.ribCarriage}
+              onChange={(e) => setMachine((m) => ({ ...m, ribCarriage: e.target.value }))}
+            />
+          </label>
+          <label className="kn-field">
+            <span>Плотность риббера</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="например, 5"
+              value={machine.ribRibber}
+              onChange={(e) => setMachine((m) => ({ ...m, ribRibber: e.target.value }))}
+            />
+          </label>
+          <label className="kn-field">
+            <span>Кнопки / режим</span>
+            <input
+              type="text"
+              placeholder="например, 2×2 через 1"
+              value={machine.ribMode}
+              onChange={(e) => setMachine((m) => ({ ...m, ribMode: e.target.value }))}
             />
           </label>
         </section>
@@ -2048,7 +2415,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                 >
                   <span className="kn-piece-name">{a.name}</span>
                   <span className="kn-piece-meta">
-                    {splitLabel(a.maxStitches)} п. · {fmt(a.rows)} р.
+                    {fmt(splitNeedles(a.maxStitches).right)} + {fmt(splitNeedles(a.maxStitches).left)} п. · {fmt(a.rows)} р.
                   </span>
                   <span className={`kn-badge ${a.fits ? "ok" : "bad"}`}>
                     {a.fits ? "влезает" : `+${fmt(a.over)} игл`}
@@ -2064,8 +2431,11 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                 <div className="kn-stats">
                   <div className="kn-stat">
                     <span>Набрать</span>
-                    <b>{splitLabel(sel.firstStitches)}</b>
-                    <i>справа + слева</i>
+                    <b>
+                      {fmt(splitNeedles(sel.firstStitches).right)} +{" "}
+                      {fmt(splitNeedles(sel.firstStitches).left)}
+                    </b>
+                    <i>петель, справа + слева</i>
                   </div>
                   <div className="kn-stat">
                     <span>Провязать</span>
@@ -2074,13 +2444,16 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   </div>
                   <div className="kn-stat">
                     <span>Макс. ширина</span>
-                    <b>{splitLabel(sel.maxStitches)}</b>
-                    <i>справа + слева · {cm(sel.widthCm)}</i>
+                    <b>
+                      {fmt(splitNeedles(sel.maxStitches).right)} +{" "}
+                      {fmt(splitNeedles(sel.maxStitches).left)}
+                    </b>
+                    <i>петель, справа + слева · {cm(sel.widthCm)}</i>
                   </div>
                   <div className={`kn-stat${sel.fits ? "" : " bad"}`}>
                     <span>Игольница</span>
                     <b>
-                      {splitLabel(sel.maxSpanStitches)} / {fmt(gauge.needles)}
+                      {fmt(sel.maxSpanStitches)} / {fmt(gauge.needles)}
                     </b>
                     <i>{sel.fits ? "влезает" : `не хватает ${fmt(sel.over)} игл`}</i>
                   </div>
@@ -2110,6 +2483,26 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   </span>
                 </label>
 
+                <label className="kn-fold">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(ribDetails[sel.name])}
+                    onChange={(e) =>
+                      setRibDetails((prev) => {
+                        const next = { ...prev };
+                        if (e.target.checked) next[sel.name] = true;
+                        else delete next[sel.name];
+                        return next;
+                      })
+                    }
+                  />
+                  <span>
+                    <b>Деталь из резинки</b> — ряды считать по плотности резинки
+                    {ribGauge.rowsPer10 > 0 ? ` (${fmt(ribGauge.rowsPer10)} р./10 см)` : ""};
+                    ширина по-прежнему по глади.
+                  </span>
+                </label>
+
                 <div className="kn-panel">
                   <div className="kn-panel-head">
                     <b>Схема детали</b>
@@ -2123,9 +2516,17 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                     ayab={pattern}
                     placement={placement}
                     showAyab={showAyab}
+                    fineGrid={fineGrid}
                   />
                   <div className="kn-legend">
-                    <span>1 клетка = 10 петель × 10 рядов</span>
+                    <span>1 клетка = {fineGrid ? "1 петля × 1 ряд" : "10 петель × 10 рядов"}</span>
+                    <button
+                      type="button"
+                      className="kn-link"
+                      onClick={() => setFineGrid((v) => !v)}
+                    >
+                      сетка {fineGrid ? "1×1" : "10×10"}
+                    </button>
                     {sel.fold && <span>пунктир — вторая половина по сгибу</span>}
                   </div>
                 </div>
@@ -2188,27 +2589,20 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                           <button type="button" className="kn-btn" onClick={removeAyab}>
                             Убрать с детали
                           </button>
-                          <button
-                            type="button"
-                            className="kn-btn"
-                            onClick={() => deleteFromLibrary(pattern.id, pattern.name)}
-                          >
-                            Удалить из библиотеки
-                          </button>
                         </div>
                       </div>
                     </div>
                   ) : (
                     <div className="kn-ayab-empty">
                       <p>
-                        Загрузите PNG из AYAB Studio или схему из базы машины (.pat Silver Reed, .stp DesignaKnit): ширина до 200 петель, 1 пиксель = 1 петля, 1 ряд = 1 ряд.
+                        Загрузите PNG из AYAB Studio: ширина до 200 px, 1 px = 1 петля, 1 ряд = 1 ряд.
                       </p>
                       <button
                         type="button"
                         className="kn-btn kn-btn-primary"
                         onClick={() => ayabInput.current?.click()}
                       >
-                        Загрузить схему
+                        Загрузить PNG
                       </button>
                       <button type="button" className="kn-btn" onClick={openNewAyabEditor}>
                         Нарисовать
@@ -2288,7 +2682,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <input
                     ref={ayabInput}
                     type="file"
-                    accept=".png,.pat,.stp,image/png"
+                    accept="image/png,.png"
                     hidden
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -2358,8 +2752,10 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                     {ayabConnError && <p className="kn-machine-error">{ayabConnError}</p>}
                     <div className="kn-full-send">
                       <p className="kn-machine-status">
-                        <b>Вязание детали:</b> {sel.rows} рядов, ширина{" "}
-                        {Math.min(200, Math.round(sel.maxStitches))} игл, по центру машины.
+                        <b>Вязание детали:</b> {sel.rows} рядов, по{" "}
+                        {Math.floor(Math.min(200, Math.round(sel.maxStitches)) / 2)} игл слева
+                        и справа (всего {Math.min(200, Math.round(sel.maxStitches))}), по центру
+                        машины.
                       </p>
                       <label className="kn-full-row">
                         <span>С ряда</span>
@@ -2617,8 +3013,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                         <tr>
                           <th className="kn-check-col">✓</th>
                           <th>Ряд</th>
-                          <th>Петель</th>
-                          <th>Δ</th>
+                          <th>Слева</th>
+                          <th>Справа</th>
+                          <th>{symmetricDelta ? "Δ на сторону" : "Δ по кромкам"}</th>
                           <th>Операция</th>
                         </tr>
                       </thead>
@@ -2636,8 +3033,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                                 />
                               </td>
                               <td>{r.row}</td>
-                              <td>{fmt(r.stitches)}</td>
+                              <td>{fmt(Math.floor(r.stitches / 2))}</td>
+                              <td>{fmt(Math.floor(r.stitches / 2))}</td>
                               <td
+                                title={
+                                  symmetricDelta
+                                    ? `Точно по кромкам: ${edgeDeltaText(r.leftDelta, r.rightDelta, r.center, r.centerStitches, r.delta, false)}`
+                                    : undefined
+                                }
                                 className={
                                   r.delta === null || r.delta === 0
                                     ? ""
@@ -2646,11 +3049,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                                       : "kn-delta down"
                                 }
                               >
-                                {r.delta === null || r.delta === 0
-                                  ? "—"
-                                  : r.delta > 0
-                                    ? `+${r.delta}`
-                                    : r.delta}
+                                {symmetricDelta
+                                  ? perSideText(r.leftDelta)
+                                  : edgeDeltaText(r.leftDelta, r.rightDelta, r.center, r.centerStitches, r.delta, false)}
                               </td>
                               <td className="kn-op-cell">
                                 {r.delta !== null && r.delta !== 0 ? (
@@ -2681,8 +3082,10 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                     {allRows
                       ? "Все ряды подряд — отмечайте галочками то, что уже связано."
                       : "Только ряды, где меняется число петель."}{" "}
-                    Δ — на всю ширину; если работаете с двух сторон, делите на 2 (центр горловины не
-                    делите). Большие Δ — закрыть группу петель (горловина, плечо, подмышка).
+                    {symmetricDelta
+                      ? "Пишем сразу по 2 ряда: только чётные. «+3» в ряду 2 значит по 3 с каждой стороны; пока деталь расширяется — только прибавки, пока сужается — только убавки, без зигзага."
+                      : "Δ — по кромкам, а не сумма на две стороны: «+5 справа» — прибавить 5 с правой стороны, «+2 по обеим» — по 2 с каждой."}{" "}
+                    Большие Δ — закрыть группу петель (горловина, плечо, подмышка).
                     {sel.fold ? " Деталь по сгибу: вторая половина зеркальна." : ""}{" "}
                     В колонке «Операция» — предложение: «убавить» по одной, «закрыть» группой,
                     «центр» — центральные петли горловины, «прибавить», «частичное» — выдвижение игл.
@@ -2703,7 +3106,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
               selected={sel && !sel.error ? sel : undefined}
               scope={printScope}
               gauge={gauge}
+              machine={machine}
               allRows={allRows}
+              symmetric={symmetricDelta}
               checks={checks}
               ops={ops}
               partialShoulder={partialShoulder}
@@ -2722,7 +3127,9 @@ function PrintSheets({
   selected,
   scope,
   gauge,
+  machine,
   allRows,
+  symmetric,
   checks,
   ops,
   partialShoulder,
@@ -2732,7 +3139,9 @@ function PrintSheets({
   selected?: PieceAnalysis;
   scope: "one" | "all";
   gauge: Gauge;
+  machine: MachineSettings;
   allRows: boolean;
+  symmetric: boolean;
   checks: Checks;
   ops: Ops;
   partialShoulder: boolean;
@@ -2748,7 +3157,9 @@ function PrintSheets({
           title={title}
           analysis={analysis}
           gauge={gauge}
+          machine={machine}
           allRows={allRows}
+          symmetric={symmetric}
           checks={checks[analysis.name] ?? {}}
           ops={ops[analysis.name] ?? {}}
           partialShoulder={partialShoulder}
@@ -2766,7 +3177,9 @@ function PrintPiece({
   title,
   analysis,
   gauge,
+  machine,
   allRows,
+  symmetric,
   checks,
   ops,
   partialShoulder,
@@ -2774,45 +3187,14 @@ function PrintPiece({
   title: string;
   analysis: PieceAnalysis;
   gauge: Gauge;
+  machine: MachineSettings;
   allRows: boolean;
+  symmetric: boolean;
   checks: Record<string, boolean>;
   ops: Record<string, Op>;
   partialShoulder: boolean;
 }) {
-  const shoulderStart =
-    analysis.changes.find((c) => c.center)?.row ?? Math.floor(analysis.rows * 0.85);
-  const opForRow = (row: number, delta: number | null, center: boolean): Op => {
-    const explicit = ops[row];
-    if (explicit) return explicit;
-    if (center) return "center";
-    if (partialShoulder && delta !== null && delta !== 0 && row >= shoulderStart) return "part";
-    return defaultOp(delta, center);
-  };
-
-  const rows: TechRow[] = allRows
-    ? (() => {
-        const changeByRow = new Map(analysis.changes.map((c) => [c.row, c]));
-        return analysis.rowWidths.map((r, i) => {
-          const delta = i === 0 ? null : r.stitches - analysis.rowWidths[i - 1].stitches;
-          const center = changeByRow.get(r.row)?.center ?? false;
-          return {
-            row: r.row,
-            stitches: r.stitches,
-            widthCm: r.widthCm,
-            delta,
-            op: opForRow(r.row, delta, center),
-            center,
-          };
-        });
-      })()
-    : analysis.changes.map((c) => ({
-        row: c.row,
-        stitches: c.stitches,
-        widthCm: analysis.rowWidths[c.row - 1]?.widthCm ?? 0,
-        delta: c.delta,
-        op: opForRow(c.row, c.delta, c.center),
-        center: c.center,
-      }));
+  const rows: TechRow[] = buildTechRows(analysis, ops, partialShoulder, allRows, symmetric, true);
 
   if (rows.length === 0) return null;
 
@@ -2842,6 +3224,13 @@ function PrintPiece({
                 {fmt(gauge.needles)} · {fmt(analysis.maxStitches)} п. макс. · {fmt(analysis.rows)} р. ·{" "}
                 {allRows ? "все ряды" : "только изменения"} · отмечено {marked} из {rows.length}
               </p>
+              <p>
+                Гладь — каретка: {machine.carriage || "—"} · риббер: {machine.ribber || "—"}
+                {machine.mode ? ` · режим: ${machine.mode}` : ""}
+                {" | "}
+                Резинка — каретка: {machine.ribCarriage || "—"} · риббер: {machine.ribRibber || "—"}
+                {machine.ribMode ? ` · режим: ${machine.ribMode}` : ""}
+              </p>
             </div>
             <div className="kn-print-cols">
               {columns.map((part, index) => (
@@ -2850,9 +3239,10 @@ function PrintPiece({
                     <tr>
                       <th className="kn-print-check-col">✓</th>
                       <th>Ряд</th>
-                      <th>Петель</th>
+                      <th>Слева</th>
+                      <th>Справа</th>
                       <th>Операция</th>
-                      <th>Δ</th>
+                      <th>{symmetric ? "Δ на сторону" : "Δ по кромкам"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2864,9 +3254,10 @@ function PrintPiece({
                           </span>
                         </td>
                         <td>{r.row}</td>
-                        <td>{r.stitches}</td>
+                        <td>{Math.floor(r.stitches / 2)}</td>
+                        <td>{Math.floor(r.stitches / 2)}</td>
                         <td>{OP_LABEL[r.op]}</td>
-                        <td>{deltaText(r.delta)}</td>
+                        <td>{symmetric ? perSideText(r.leftDelta) : edgeDeltaShort(r.leftDelta, r.rightDelta, r.center, r.centerStitches, r.delta, false)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2876,10 +3267,11 @@ function PrintPiece({
             {p === pages.length - 1 && (
               <>
                 <p className="kn-print-note">
-                  Δ — изменение числа петель на всю ширину; при работе с двух сторон делите на 2
-                  (центр горловины не делите). Операция: убавить — по 1 петле с края, закрыть — группой
-                  (горловина, плечо, подмышка), центр — закрыть центральные петли, прибавить — добавить,
-                  частичное — выдвинуть иглы.
+                  {symmetric
+                    ? "По 2 ряда: только чётные. «+3» — по 3 с каждой стороны; на участке только одно направление, без прибавок и убавок подряд."
+                    : "Δ — по кромкам, не сумма на две стороны: «+5 спр» — прибавить 5 с правой стороны, «+3 лев» — с левой, «по 2» — по 2 с каждой."}
+                  {" "}Операция: убавить — по 1 петле с края, закрыть — группой (горловина, плечо,
+                  подмышка), центр — закрыть центральные петли, прибавить — добавить, частичное — выдвинуть иглы.
                   {analysis.fold ? " Деталь дана на половину, вторая половина зеркальна." : ""}
                 </p>
                 <p className="kn-print-sign">Дата, подпись</p>
@@ -2892,11 +3284,6 @@ function PrintPiece({
   );
 }
 
-function deltaText(d: number | null): string {
-  if (d === null || d === 0) return "—";
-  return d > 0 ? `+${d}` : String(d);
-}
-
 /** Схема в клетках «петля × ряд»: контур детали, её зеркало и рисунок AYAB. */
 function PieceChart({
   analysis,
@@ -2904,12 +3291,16 @@ function PieceChart({
   ayab,
   placement,
   showAyab,
+  fineGrid,
+  planRows,
 }: {
   analysis: PieceAnalysis;
   gauge: Gauge;
   ayab?: AyabPattern;
   placement?: Placement;
   showAyab: boolean;
+  fineGrid: boolean;
+  planRows?: TechRow[];
 }) {
   const sx = gauge.stsPer10 / 10;
   const sy = gauge.rowsPer10 / 10;
@@ -2946,10 +3337,99 @@ function PieceChart({
       })
       .join(" ") + " Z";
 
+  // Контур «по клеткам»: каждая строка — горизонтальная ступенька,
+  // как в схеме KnittStyler, а не гладкая линия.
+  const steppedPath = (() => {
+    const rows = analysis.rowWidths;
+    if (rows.length === 0) return pathFor(false);
+    const n = rows.length;
+    const planEdges = (i: number): readonly [number, number] | null => {
+      const r = rows[i];
+      const p = planRows?.[i];
+      if (!r || !p) return null;
+      const targetLeft = ((r.leftCm ?? 0) - analysis.bounds.minX) * sx;
+      const targetRight = ((r.rightCm ?? 0) - analysis.bounds.minX) * sx;
+      const center = analysis.fold ? baseW : (targetLeft + targetRight) / 2;
+      const half = (p.stitches * sx) / 2;
+      return [Math.max(0, center - half), Math.min(totalW, center + half)] as const;
+    };
+    const left = (i: number) => {
+      const planned = planEdges(i);
+      if (planned) return planned[0];
+      const r = rows[i];
+      if (!r) return 0;
+      if (analysis.fold) {
+        const half = Math.abs(((r.rightCm ?? 0) - (r.leftCm ?? 0)) * sx);
+        return Math.max(0, baseW - half);
+      }
+      return ((r.leftCm ?? 0) - analysis.bounds.minX) * sx;
+    };
+    const right = (i: number) => {
+      const planned = planEdges(i);
+      if (planned) return planned[1];
+      const r = rows[i];
+      if (!r) return totalW;
+      if (analysis.fold) {
+        const half = Math.abs(((r.rightCm ?? 0) - (r.leftCm ?? 0)) * sx);
+        return Math.min(totalW, baseW + half);
+      }
+      return ((r.rightCm ?? 0) - analysis.bounds.minX) * sx;
+    };
+    let d = `M ${left(0).toFixed(2)} ${H}`;
+    for (let i = 0; i < n; i++) {
+      const yTop = H - i - 1;
+      d += ` L ${left(i).toFixed(2)} ${yTop}`;
+      if (i < n - 1) d += ` L ${left(i + 1).toFixed(2)} ${yTop}`;
+    }
+    d += ` L ${right(n - 1).toFixed(2)} 0`;
+    for (let i = n - 1; i >= 0; i--) {
+      const yBottom = H - i;
+      d += ` L ${right(i).toFixed(2)} ${yBottom}`;
+      if (i > 0) d += ` L ${right(i - 1).toFixed(2)} ${yBottom}`;
+    }
+    return d + " Z";
+  })();
+
   const vertical: number[] = [];
   const horizontal: number[] = [];
-  for (let x = 0; x <= totalW + 0.001; x += 10) vertical.push(x);
-  for (let y = 0; y <= H + 0.001; y += 10) horizontal.push(y);
+  const gridStep = fineGrid ? 1 : 10;
+  const majorStep = fineGrid ? 10 : 50;
+  for (let x = 0; x <= totalW + 0.001; x += gridStep) vertical.push(x);
+  for (let y = 0; y <= H + 0.001; y += gridStep) horizontal.push(y);
+
+  // Внутренние линии детали (щели для лап, разрезы): те же координаты, что у контура.
+  // У детали по сгибу линия тоже зеркалится — щелей должно быть две, по одной на каждой половине.
+  const innerPaths: string[] = [];
+  const innerLabels: { y: number; text: string }[] = [];
+  for (const line of analysis.inner) {
+    for (const mirror of analysis.fold ? [false, true] : [false]) {
+      innerPaths.push(
+        line
+          .map((p, i) => {
+            let x: number;
+            if (analysis.fold) {
+              const rel = (p.x - analysis.foldX) * sx; // расстояние от линии сгиба
+              x = (mirror ? -rel : rel) + baseW;
+            } else {
+              x = (p.x - analysis.bounds.minX) * sx;
+            }
+            const y = (p.y - analysis.bounds.minY) * sy;
+            return `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
+          })
+          .join(" "),
+      );
+    }
+    // Подпись у линии: номер ряда от низа и сколько петель закрыть — чтобы не считать клетки.
+    const yMid = line.reduce((sum, p) => sum + p.y, 0) / Math.max(1, line.length);
+    const yChart = (yMid - analysis.bounds.minY) * sy;
+    const row = Math.max(1, Math.round(H - yChart));
+    const xs = line.map((p) => p.x);
+    const spanSts = Math.round(Math.abs(Math.max(...xs) - Math.min(...xs)) * sx);
+    innerLabels.push({
+      y: yChart,
+      text: spanSts > 0 ? `ряд ${row} · закр./набр. ${spanSts} п.` : `ряд ${row}`,
+    });
+  }
 
   return (
     <svg
@@ -2963,8 +3443,7 @@ function PieceChart({
     >
       <defs>
         <clipPath id={clipId}>
-          <path d={pathFor(false)} />
-          {analysis.fold && <path d={pathFor(true)} />}
+          <path d={steppedPath} />
         </clipPath>
         {ayab && (
           <pattern
@@ -2991,7 +3470,7 @@ function PieceChart({
           y1={0}
           x2={x}
           y2={H}
-          className={x % 50 === 0 ? "kn-grid-major" : "kn-grid"}
+          className={x % majorStep === 0 ? "kn-grid-major" : "kn-grid"}
         />
       ))}
       {horizontal.map((y) => (
@@ -3001,7 +3480,7 @@ function PieceChart({
           y1={y}
           x2={totalW}
           y2={y}
-          className={y % 50 === 0 ? "kn-grid-major" : "kn-grid"}
+          className={y % majorStep === 0 ? "kn-grid-major" : "kn-grid"}
         />
       ))}
       {showPattern && ayab && blockW > 0 && blockH > 0 && (
@@ -3015,14 +3494,15 @@ function PieceChart({
           opacity={0.85}
         />
       )}
-      <path d={pathFor(false)} className="kn-shape" fill={showPattern ? "none" : undefined} />
-      {analysis.fold && (
-        <path
-          d={pathFor(true)}
-          className="kn-shape kn-shape-mirror"
-          fill={showPattern ? "none" : undefined}
-        />
-      )}
+      <path d={steppedPath} className="kn-shape" fill={showPattern ? "none" : undefined} />
+      {innerPaths.map((d, i) => (
+        <path key={`in${i}`} d={d} className="kn-shape-inner" />
+      ))}
+      {innerLabels.map(({ y, text }) => (
+        <text key={`il${y}-${text}`} x={2} y={y - 2} className="kn-chart-rowlabel">
+          {text}
+        </text>
+      ))}
     </svg>
   );
 }

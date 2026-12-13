@@ -17,6 +17,32 @@ export interface PieceLike {
   outline: { points: Pt[] };
 }
 
+/**
+ * Внутренние линии детали (inner в writePiece): щели для лап, разрезы.
+ * Формат у движка свой (Polyline: { points } или массив точек), поэтому читаем его осторожно.
+ */
+function readInnerLines(piece: unknown): Pt[][] {
+  const raw = (piece as { inner?: unknown } | null)?.inner;
+  if (!Array.isArray(raw)) return [];
+  const lines: Pt[][] = [];
+  for (const line of raw) {
+    const pts = Array.isArray(line)
+      ? line
+      : Array.isArray((line as { points?: unknown })?.points)
+        ? (line as { points: unknown[] }).points
+        : null;
+    if (!pts || pts.length < 2) continue;
+    const mapped: Pt[] = [];
+    for (const q of pts) {
+      const x = Array.isArray(q) ? Number((q as unknown[])[0]) : Number((q as { x?: unknown })?.x);
+      const y = Array.isArray(q) ? Number((q as unknown[])[1]) : Number((q as { y?: unknown })?.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) mapped.push({ x, y });
+    }
+    if (mapped.length >= 2) lines.push(mapped);
+  }
+  return lines;
+}
+
 export interface Gauge {
   /** Петель на 10 см. */
   stsPer10: number;
@@ -115,6 +141,8 @@ export interface PieceAnalysis {
   sections: KnitSection[];
   /** Только ряды, где число петель меняется, — то, что удобно выписать на бумажку. */
   changes: KnitChange[];
+  /** Внутренние линии детали — рисуются на схеме (щели для лап, разрезы). */
+  inner: Pt[][];
   error?: string;
 }
 
@@ -157,6 +185,7 @@ export function analyzePiece(
   fold: boolean = detectFold(piece.name),
 ): PieceAnalysis {
   const points = cleanPoints(piece?.outline?.points ?? []);
+  const inner = readInnerLines(piece);
   const base: PieceAnalysis = {
     name: piece?.name ?? "Деталь",
     points,
@@ -176,6 +205,7 @@ export function analyzePiece(
     rowWidths: [],
     sections: [],
     changes: [],
+    inner,
   };
 
   if (points.length < 3) {
