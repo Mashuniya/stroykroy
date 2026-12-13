@@ -2271,12 +2271,17 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
         </header>
 
         <div className="kn-machine-badges" aria-label="Настройки вязальной машины">
-          <span>Гладь — каретка: <b>{machine.carriage || "—"}</b></span>
           <span>
-            Резинка — каретка: <b>{machine.ribCarriage || "—"}</b>, риббер:{" "}
-            <b>{machine.ribRibber || "—"}</b>
+            <b>{sel ? sel.name : "Деталь"}</b> · {selRib ? "резинка 2×2 через 1" : "гладь"}
           </span>
-          {machine.ribMode && <span>Режим: <b>{machine.ribMode}</b></span>}
+          <span>
+            Каретка: <b>{(selRib ? machine.ribCarriage : machine.carriage) || "—"}</b>
+          </span>
+          {selRib && (
+            <span>
+              Риббер: <b>{machine.ribRibber || "—"}</b>
+            </span>
+          )}
         </div>
 
         <section className="kn-gauge" aria-label="Плотность вязания">
@@ -2327,74 +2332,78 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
             />
           </label>
         </section>
-        <p className="kn-hint">
-          <b>Гладь</b> — корпус: своя плотность каретки, риббер обычно не участвует.
+                <p className="kn-hint">
+          <b>{sel ? sel.name : "Деталь"}</b> — {selRib ? "резинка 2×2 через 1" : "гладь"}:{" "}
+          {selRib
+            ? "число петель то же, что у изделия, плотность на каретках своя"
+            : "корпус, риббер обычно не участвует"}
         </p>
-        <section className="kn-gauge kn-machine-gauge" aria-label="Настройки машины для глади">
-          <label className="kn-field">
-            <span>Плотность каретки</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="например, 5.1"
-              value={machine.carriage}
-              onChange={(e) => setMachine((m) => ({ ...m, carriage: e.target.value }))}
-            />
-          </label>
-          <label className="kn-field">
-            <span>Плотность риббера</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="например, 4.2"
-              value={machine.ribber}
-              onChange={(e) => setMachine((m) => ({ ...m, ribber: e.target.value }))}
-            />
-          </label>
-          <label className="kn-field">
-            <span>Кнопки / режим</span>
-            <input
-              type="text"
-              placeholder="например, пресс, 2×2"
-              value={machine.mode}
-              onChange={(e) => setMachine((m) => ({ ...m, mode: e.target.value }))}
-            />
-          </label>
-        </section>
-        <p className="kn-hint">
-          <b>Резинка</b> — низ, воротник, рукава: число петель то же, а плотность на каретках
-          другая, поэтому она записывается отдельно.
-        </p>
-        <section className="kn-gauge kn-machine-gauge" aria-label="Настройки машины для резинки">
-          <label className="kn-field">
-            <span>Плотность каретки</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="например, 5"
-              value={machine.ribCarriage}
-              onChange={(e) => setMachine((m) => ({ ...m, ribCarriage: e.target.value }))}
-            />
-          </label>
-          <label className="kn-field">
-            <span>Плотность риббера</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="например, 5"
-              value={machine.ribRibber}
-              onChange={(e) => setMachine((m) => ({ ...m, ribRibber: e.target.value }))}
-            />
-          </label>
-          <label className="kn-field">
-            <span>Кнопки / режим</span>
-            <input
-              type="text"
-              placeholder="например, 2×2 через 1"
-              value={machine.ribMode}
-              onChange={(e) => setMachine((m) => ({ ...m, ribMode: e.target.value }))}
-            />
-          </label>
+        <section className="kn-gauge kn-machine-gauge" aria-label="Настройки каретки для выбранной детали">
+          {selRib ? (
+            <>
+              <label className="kn-field">
+                <span>Плотность каретки</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="например, 5"
+                  value={machine.ribCarriage}
+                  onChange={(e) => setMachine((m) => ({ ...m, ribCarriage: e.target.value }))}
+                />
+              </label>
+              <label className="kn-field">
+                <span>Плотность риббера</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="например, 5"
+                  value={machine.ribRibber}
+                  onChange={(e) => setMachine((m) => ({ ...m, ribRibber: e.target.value }))}
+                />
+              </label>
+              <label className="kn-field">
+                <span>Кнопки / режим</span>
+                <input
+                  type="text"
+                  placeholder="например, 2×2 через 1"
+                  value={machine.ribMode}
+                  onChange={(e) => setMachine((m) => ({ ...m, ribMode: e.target.value }))}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="kn-field">
+                <span>Плотность каретки</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="например, 5.1"
+                  value={machine.carriage}
+                  onChange={(e) => setMachine((m) => ({ ...m, carriage: e.target.value }))}
+                />
+              </label>
+              <label className="kn-field">
+                <span>Плотность риббера</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="например, 4.2"
+                  value={machine.ribber}
+                  onChange={(e) => setMachine((m) => ({ ...m, ribber: e.target.value }))}
+                />
+              </label>
+              <label className="kn-field">
+                <span>Кнопки / режим</span>
+                <input
+                  type="text"
+                  placeholder="например, пресс, 2×2"
+                  value={machine.mode}
+                  onChange={(e) => setMachine((m) => ({ ...m, mode: e.target.value }))}
+                />
+              </label>
+            </>
+          )}
         </section>
         <p className="kn-hint">
           Плотность — по образцу, связанному на рабочей плотности. Игольница KH910: 200 игл, 4,5 мм
