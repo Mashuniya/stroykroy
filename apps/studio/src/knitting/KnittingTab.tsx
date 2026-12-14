@@ -227,6 +227,22 @@ const OP_LABEL: Record<Op, string> = {
  * План по рядам. Прибавки накапливаются: одиночная +1 не выполняется,
  * переносится на следующий ряд и превращается в «по 1 с двух сторон».
  */
+/**
+ * Симметрична ли деталь по ширине: в каждом ряду середина отрезка стоит на середине
+ * габарита. У симметричной детали прибавки/убавки пишем сразу на обе стороны.
+ */
+function isSymmetricPiece(analysis: PieceAnalysis): boolean {
+  const rows = analysis.rowWidths;
+  if (rows.length === 0) return false;
+  const mid = (analysis.bounds.minX + analysis.bounds.maxX) / 2;
+  for (const r of rows) {
+    const l = r.leftCm ?? mid;
+    const rr = r.rightCm ?? mid;
+    if (Math.abs((l + rr) / 2 - mid) > 0.5) return false;
+  }
+  return true;
+}
+
 function buildTechRows(
   analysis: PieceAnalysis,
   ops: Record<string, Op>,
@@ -1028,7 +1044,6 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const [ribDetails, setRibDetails] = useState<Record<string, boolean>>(() =>
     loadRibDetails(constructionId, title),
   );
-  const symmetricDelta = true;
   const [fineGrid, setFineGrid] = useState(true);
   const [selected, setSelected] = useState(0);
   const [foldMap, setFoldMap] = useState<Record<string, boolean>>(() => loadFold(constructionId));
@@ -1928,6 +1943,8 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const selRib = Boolean(sel && ribDetails[sel.name]);
   /** Плотность выбранной детали: у резинки свои ряды. */
   const ribLay = sel && selRib ? ribLayout(sel.maxStitches) : null;
+  /** Симметричная деталь: обе стороны одинаковы, операции пишем сразу на обе. */
+  const symmetricDelta = sel ? isSymmetricPiece(sel) : true;
   const selGauge: Gauge =
     sel && selRib && ribGauge.rowsPer10 > 0 ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
   const invalidGauge = !(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0);
