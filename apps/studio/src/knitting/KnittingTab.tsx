@@ -580,31 +580,32 @@ function ribLayout(stitches: number): {
   needles: number;
   left: number;
   right: number;
+  working: number;
   skips: number[];
 } | null {
-  const w = Math.round(stitches);
-  if (!(w > 0)) return null;
-  const ok = w % 2 === 0;
-  const needles = ok ? (3 * w) / 2 - 1 : w;
-  const left = Math.ceil(needles / 2);
-  const right = needles - left;
+  const n = Math.round(stitches);
+  if (!(n > 0)) return null;
+  // Ряд 2-1-2-1…-2: длина 3k + 2. Резинка вяжется на тех же иглах, что и ширина детали.
+  const ok = n % 3 === 2;
+  const left = Math.ceil(n / 2);
+  const right = n - left;
   const skips: number[] = [];
-  for (let p = 1; p <= needles; p++) {
+  for (let p = 1; p <= n; p++) {
     if (p % 3 !== 0) continue;
     skips.push(p <= left ? p - left - 1 : p - left);
   }
-  return { ok, stitches: w, needles, left, right, skips };
+  return { ok, stitches: n, needles: n, left, right, working: n - skips.length, skips };
 }
 
 function ribLayoutText(layout: NonNullable<ReturnType<typeof ribLayout>>): string {
   if (!layout.ok) {
-    return `${layout.stitches} петель — нечётно, очередность 2-1-2 не ляжет`;
+    return `${layout.stitches} игл — не 3k + 2, очередность 2-1-2 не ляжет (нужно 83 или 86)`;
   }
-  const { left, right, needles, stitches, skips } = layout;
+  const { left, right, needles, working, skips } = layout;
   const head = skips.slice(0, 3).join(", ");
   const tail = skips.slice(-2).join(", ");
   return (
-    `иглы с −${left} по +${right} (${needles} игл); в работе ${stitches}; ` +
+    `иглы с −${left} по +${right} (${needles}); в работе ${working}; ` +
     `пропущены ${head} … ${tail} (всего ${skips.length}), крайние иглы в работе`
   );
 }
