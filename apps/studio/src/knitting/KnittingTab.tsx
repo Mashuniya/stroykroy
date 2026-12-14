@@ -541,6 +541,17 @@ function saveRibDetails(constructionId: string, value: Record<string, boolean>):
  * Ряд: (2-1) × n + 2, поэтому петель 2n + 2, а игл на фонтуре 3n + 2 = 1.5 × петли − 1.
  * Иглы нумеруются от центра: слева −1…−L, справа +1…+R, иглы 0 нет.
  */
+/** Диапазон номеров игл на ленте: «с −63 по +62». У резинки игл больше, чем петель. */
+function needleSpan(
+  stitches: number,
+  rib: boolean,
+  ribLayout: { ok: boolean; left: number; right: number } | null,
+): string {
+  if (rib && ribLayout?.ok) return `с −${fmt(ribLayout.left)} по +${fmt(ribLayout.right)}`;
+  const sp = splitNeedles(stitches);
+  return `с −${fmt(sp.left)} по +${fmt(sp.right)}`;
+}
+
 function ribLayout(stitches: number): {
   ok: boolean;
   stitches: number;
@@ -2502,14 +2513,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Набрать</span>
                     <b>
-                      {fmt(selRib && ribLay?.ok ? ribLay.right : splitNeedles(sel.firstStitches).right)} +{" "}
-                      {fmt(selRib && ribLay?.ok ? ribLay.left : splitNeedles(sel.firstStitches).left)}
+                      {needleSpan(sel.firstStitches, selRib, ribLay)}
                     </b>
-                    <i>
-                      {selRib && ribLay?.ok
-                        ? `игл справа + слева · ${fmt(sel.firstStitches)} петель`
-                        : "петель, справа + слева"}
-                    </i>
+                    <i>номера игл на ленте · {fmt(sel.firstStitches)} петель</i>
                   </div>
                   <div className="kn-stat">
                     <span>Провязать</span>
@@ -2519,14 +2525,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Макс. ширина</span>
                     <b>
-                      {fmt(selRib && ribLay?.ok ? ribLay.right : splitNeedles(sel.maxStitches).right)} +{" "}
-                      {fmt(selRib && ribLay?.ok ? ribLay.left : splitNeedles(sel.maxStitches).left)}
+                      {needleSpan(sel.maxStitches, selRib, ribLay)}
                     </b>
-                    <i>
-                      {selRib && ribLay?.ok
-                        ? `игл, справа + слева · ${cm(sel.widthCm)} · ${fmt(sel.maxStitches)} петель`
-                        : `петель, справа + слева · ${cm(sel.widthCm)}`}
-                    </i>
+                    <i>номера игл на ленте · {cm(sel.widthCm)} · {fmt(sel.maxStitches)} петель</i>
                   </div>
                   <div className={`kn-stat${sel.fits ? "" : " bad"}`}>
                     <span>Игольница</span>
