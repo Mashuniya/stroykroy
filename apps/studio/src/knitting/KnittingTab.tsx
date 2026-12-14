@@ -562,9 +562,15 @@ function needleSpan(
   stitches: number,
   rib: boolean,
   ribLayout: { ok: boolean; left: number; right: number } | null,
+  symmetric = true,
 ): string {
   if (rib && ribLayout?.ok) return `с −${fmt(ribLayout.left)} по +${fmt(ribLayout.right)}`;
   const sp = splitNeedles(stitches);
+  // У симметричной детали обе стороны одинаковы: половины не могут отличаться на иглу.
+  if (symmetric) {
+    const half = Math.floor(stitches / 2);
+    return `с −${fmt(half)} по +${fmt(half)}`;
+  }
   return `с −${fmt(sp.left)} по +${fmt(sp.right)}`;
 }
 
@@ -2530,7 +2536,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Набрать</span>
                     <b>
-                      {needleSpan(sel.firstStitches, selRib, ribLay)}
+                      {needleSpan(sel.firstStitches, selRib, ribLay, symmetricDelta)}
                     </b>
                     <i>номера игл на ленте · {fmt(sel.firstStitches)} петель</i>
                   </div>
@@ -2542,7 +2548,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Макс. ширина</span>
                     <b>
-                      {needleSpan(sel.maxStitches, selRib, ribLay)}
+                      {needleSpan(sel.maxStitches, selRib, ribLay, symmetricDelta)}
                     </b>
                     <i>номера игл на ленте · {cm(sel.widthCm)} · {fmt(sel.maxStitches)} петель</i>
                   </div>
