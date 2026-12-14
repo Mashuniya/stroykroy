@@ -2502,10 +2502,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Набрать</span>
                     <b>
-                      {fmt(splitNeedles(sel.firstStitches).right)} +{" "}
-                      {fmt(splitNeedles(sel.firstStitches).left)}
+                      {fmt(selRib && ribLay?.ok ? ribLay.right : splitNeedles(sel.firstStitches).right)} +{" "}
+                      {fmt(selRib && ribLay?.ok ? ribLay.left : splitNeedles(sel.firstStitches).left)}
                     </b>
-                    <i>петель, справа + слева</i>
+                    <i>
+                      {selRib && ribLay?.ok
+                        ? `игл справа + слева · ${fmt(sel.firstStitches)} петель`
+                        : "петель, справа + слева"}
+                    </i>
                   </div>
                   <div className="kn-stat">
                     <span>Провязать</span>
@@ -2515,15 +2519,19 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                   <div className="kn-stat">
                     <span>Макс. ширина</span>
                     <b>
-                      {fmt(splitNeedles(sel.maxStitches).right)} +{" "}
-                      {fmt(splitNeedles(sel.maxStitches).left)}
+                      {fmt(selRib && ribLay?.ok ? ribLay.right : splitNeedles(sel.maxStitches).right)} +{" "}
+                      {fmt(selRib && ribLay?.ok ? ribLay.left : splitNeedles(sel.maxStitches).left)}
                     </b>
-                    <i>петель, справа + слева · {cm(sel.widthCm)}</i>
+                    <i>
+                      {selRib && ribLay?.ok
+                        ? `игл, справа + слева · ${cm(sel.widthCm)} · ${fmt(sel.maxStitches)} петель`
+                        : `петель, справа + слева · ${cm(sel.widthCm)}`}
+                    </i>
                   </div>
                   <div className={`kn-stat${sel.fits ? "" : " bad"}`}>
                     <span>Игольница</span>
                     <b>
-                      {fmt(sel.maxSpanStitches)} / {fmt(gauge.needles)}
+                      {fmt(selRib && ribLay?.ok ? ribLay.needles : sel.maxSpanStitches)} / {fmt(gauge.needles)}
                     </b>
                     <i>{sel.fits ? "влезает" : `не хватает ${fmt(sel.over)} игл`}</i>
                   </div>
