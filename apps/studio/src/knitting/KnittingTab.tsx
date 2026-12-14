@@ -536,6 +536,46 @@ function saveRibDetails(constructionId: string, value: Record<string, boolean>):
   }
 }
 
+/**
+ * Раскладка игл для резинки «2 в работе, 1 пропущена», с краями по две иглы.
+ * Ряд: (2-1) × n + 2, поэтому петель 2n + 2, а игл на фонтуре 3n + 2 = 1.5 × петли − 1.
+ * Иглы нумеруются от центра: слева −1…−L, справа +1…+R, иглы 0 нет.
+ */
+function ribLayout(stitches: number): {
+  ok: boolean;
+  stitches: number;
+  needles: number;
+  left: number;
+  right: number;
+  skips: number[];
+} | null {
+  const w = Math.round(stitches);
+  if (!(w > 0)) return null;
+  const ok = w % 2 === 0;
+  const needles = ok ? (3 * w) / 2 - 1 : w;
+  const left = Math.ceil(needles / 2);
+  const right = needles - left;
+  const skips: number[] = [];
+  for (let p = 1; p <= needles; p++) {
+    if (p % 3 !== 0) continue;
+    skips.push(p <= left ? p - left - 1 : p - left);
+  }
+  return { ok, stitches: w, needles, left, right, skips };
+}
+
+function ribLayoutText(layout: NonNullable<ReturnType<typeof ribLayout>>): string {
+  if (!layout.ok) {
+    return `${layout.stitches} петель — нечётно, очередность 2-1-2 не ляжет`;
+  }
+  const { left, right, needles, stitches, skips } = layout;
+  const head = skips.slice(0, 3).join(", ");
+  const tail = skips.slice(-2).join(", ");
+  return (
+    `иглы с −${left} по +${right} (${needles} игл); в работе ${stitches}; ` +
+    `пропущены ${head} … ${tail} (всего ${skips.length}), крайние иглы в работе`
+  );
+}
+
 function loadFold(constructionId: string): Record<string, boolean> {
   try {
     const raw = localStorage.getItem(FOLD_KEY(constructionId));
@@ -1876,6 +1916,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   /** Выбранная деталь вяжется резинкой — тогда в блоке каретки показываем её настройки. */
   const selRib = Boolean(sel && ribDetails[sel.name]);
   /** Плотность выбранной детали: у резинки свои ряды. */
+  const ribLay = sel && selRib ? ribLayout(sel.maxStitches) : null;
   const selGauge: Gauge =
     sel && selRib && ribGauge.rowsPer10 > 0 ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
   const invalidGauge = !(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0);
@@ -2405,6 +2446,11 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
             </>
           )}
         </section>
+        {selRib && ribLay && (
+          <p className="kn-hint">
+            <b>Раскладка игл:</b> {ribLayoutText(ribLay)}
+          </p>
+        )}
         <p className="kn-hint">
           Плотность — по образцу, связанному на рабочей плотности. Игольница KH910: 200 игл, 4,5 мм
           (≈90 см). Контуры берутся без припусков на швы.
