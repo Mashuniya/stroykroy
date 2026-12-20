@@ -1,4 +1,4 @@
-﻿import { NeckThumbs } from "./NeckThumbs";
+import { NeckThumbs } from "./NeckThumbs";
 import { LinksScreen } from "./LinksScreen.js";
 import { SWEATSHIRT_SCRIPT } from "./builtinSweatshirt";
 import { RbView } from "./RbView";
@@ -1362,9 +1362,10 @@ export default function App() {
       ...(stdFig ? Object.keys(stdFig.measurements) : []),
       ...Object.keys(M as unknown as Record<string, number>),
     ])).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+    // в модель пишем только мерки с числовым значением: пустые записи при открытии затирали мерки фигуры
     const measures = mk.map((k) => ({
       code: k, title: (MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? ostName(k) ?? kidMeasurementName(k) ?? k, value: (M as unknown as Record<string, number>)[k],
-    }));
+    })).filter((x) => typeof x.value === "number" && Number.isFinite(x.value));
     return {
       title, date, baseCode: codeOf(orderBase), baseName: orderBase.name, roles, linked,
       figureId: stdFig?.id ?? figure?.id ?? "свои мерки", seam: seamCustom, seamOn: showAllowance, height: body.height, bust: body.bust,
@@ -1499,18 +1500,21 @@ export default function App() {
       setEaseV((prev) => ({ ...prev, [base.id]: Object.fromEntries(o.eases.map((e) => [e.code, e.value])) }));
       setAllowV((prev) => ({ ...prev, [base.id]: Object.fromEntries(o.allowances.map((a) => [a.code, a.value])) }));
       if (o.seam !== null) { if (o.seam > 0) { setSeamCustom(o.seam); setShowAllowance(true); } else setShowAllowance(false); }
-      const keys = Object.keys(o.measures);
+      // В пересохранённых моделях могли остаться записи мерок без значения — они не должны
+      // затирать мерки фигуры (иначе изделие опять строилось «бочкой»/«пузатым»)
+      const cleanMeasures = Object.fromEntries(Object.entries(o.measures).filter(([, v]) => typeof v === "number" && Number.isFinite(v)));
+      const keys = Object.keys(cleanMeasures);
       // Модель помнит типовую фигуру: мерки берём из базы размерных признаков, а сохранённые
       // значения лишь уточняют. Иначе недостающие коды (рост/обхват груди) оставались от прошлой
       // фигуры — и изделие строилось «бочкой» (обхват груди чужой, талия своя).
       const fig = o.figureId ? getStandardFigure(o.figureId) : null;
       if (fig) {
-        setM({ ...fig.measurements, ...o.measures } as unknown as Measurements);
+        setM({ ...fig.measurements, ...cleanMeasures } as unknown as Measurements);
         setGirths("full");
         setBody({ height: fig.height, bust: fig.bust });
       } else if (keys.length) {
         const cur = M as unknown as Record<string, number>;
-        const next = keys.every((k) => k in cur) ? { ...cur, ...o.measures } : { ...o.measures };
+        const next = keys.every((k) => k in cur) ? { ...cur, ...cleanMeasures } : { ...cleanMeasures };
         setM(next as unknown as Measurements); setGirths("full");
       }
       if (o.height !== null && o.bust !== null) setBody({ height: o.height, bust: o.bust });
