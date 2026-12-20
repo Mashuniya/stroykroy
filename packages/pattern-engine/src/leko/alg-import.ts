@@ -924,7 +924,7 @@ const PIECE_PHRASES: Record<string, string> = {
   // карманы
   "POCKET BAG": "Мешковина кармана", "BIG POCKET BAG": "Мешковина кармана большая", "FACE POCKET BAG": "Мешковина кармана лицевая", "POCKET BAG LINING": "Подкладка мешковины кармана",
   "POCKET BAG BIG LINING": "Мешковина кармана большая (подкладка)", "POCKET BAG SMALL LINING": "Мешковина кармана малая (подкладка)", "POCKET FACING": "Подзор кармана",
-  "POCKET BACK FACING": "Подзор кармана задний", "POCKET OPENING FACING": "Обтачка входа в карман", "POCKET WELT": "Листочка кармана", "UPPER POCKET WELT": "Листочка верхнего кармана",
+  "POCKET BACK FACING": "Подзор кармана задний", "POCKET OPENING FACING": "Обтачка входа в карман", "POCKET WELT": "Листочка кармана", "UPPER POCKET WELT": "Листочка верхнего кармана", "UPPER POCKET WELT INTERFACING": "Клеевая листочки верхнего кармана",
   "UPPER POCKET FLAP": "Клапан кармана верхний", "LOWER POCKET FLAP": "Клапан кармана нижний", "COIN POCKET": "Монетный карман", "INNER PATCH POCKET": "Внутренний накладной карман",
   "INNER PATCH POCKET LINING": "Подкладка внутреннего накладного кармана", "WELT POCKET BAG": "Мешковина прорезного кармана", "WELT POCKET BACK": "Подзор прорезного кармана",
   "POCKET LEFT": "Карман левый", "POCKET RIGHT": "Карман правый", "LEFT POCKET": "Карман левый",
