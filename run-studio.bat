@@ -30,13 +30,21 @@ if not "%~1"=="updated" (
   for /f %%h in ('git rev-parse HEAD 2^>nul') do set "OLD=%%h"
   git pull --ff-only
   if errorlevel 1 (
-    echo.
-    echo Мастерскую обновить не удалось: нет интернета или есть несохранённые правки.
-    echo Запускаю версию, которая есть на компьютере.
-    echo.
+    rem ветка могла разойтись или остались правки — пробуем подтянуть с перебазированием
+    git pull --rebase --autostash
+    if errorlevel 1 (
+      echo.
+      echo Мастерскую обновить не удалось: нет интернета или есть несохранённые правки.
+      echo Запускаю версию, которая есть на компьютере.
+      echo.
+    )
   )
+  for /f %%h in ('git rev-parse --short HEAD 2^>nul') do echo Версия мастерской после обновления: %%h
   set "BASE="
   for /f "usebackq delims=" %%d in (`node -p "try{JSON.parse(require('fs').readFileSync('apps/studio/.studio-watch.json','utf8')).dir||''}catch(e){''}"`) do set "BASE=%%d"
+  rem если папка базы не выбрана (или выбрана без git) — берём соседнюю папку first рядом с мастерской
+  if defined BASE if not exist "!BASE!\.git" if exist "%~dp0..\first\.git" set "BASE=%~dp0..\first"
+  if not defined BASE if exist "%~dp0..\first\.git" set "BASE=%~dp0..\first"
   if defined BASE if exist "!BASE!\.git" (
     rem Сначала фиксируем то, что мастерская сохранила сама (рисунки и модели), —
     rem иначе git pull откажется работать с несохранёнными правками
