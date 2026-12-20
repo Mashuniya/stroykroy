@@ -1,4 +1,4 @@
-﻿import * as ops from "./ops.js";
+import * as ops from "./ops.js";
 import { DEFAULT_MEASUREMENTS_W_164_96_104 } from "../types.js";
 import { BOY_LABELS } from "../gost-boys-data.js";
 import { GIRL_LABELS } from "../gost-girls-data.js";
@@ -674,6 +674,7 @@ const OPTION_INFO: Record<string, OptInfo> = {
   "facing_t": { title: "Обработка горловины", values: [[0, "без обработки"], [1, "цельнокроеная обтачка"], [2, "обтачка"], [3, "закрытая окантовка"], [4, "окантовка"], [5, "стойка"]] },
   "facing_b": { title: "Пояс", values: [[0, "нет"], [1, "есть"]] },
   "fabric": { title: "Ткань", values: [[0, "основная"], [1, "рибана"]] },
+  "templates": { title: "Шаблоны и намелки", values: [[0, "нет"], [1, "есть"]] },
 };
 
 /** Названия опций, которых нет в OPTION_INFO (по документу параметров). */
@@ -843,7 +844,7 @@ function optMeta(infoKey: string, an: Analysis, anKey: string, titleFallback?: s
 
 /** Параметры, которые остаются просто значениями (мерки, служебные), а не выбираются пользователем. */
 function isOptionName(n: string): boolean {
-  return /^пар_/.test(n) || /^facing(_|$)/.test(n) || /^(fabric|ruffle|seam_allowance|lining|waistband|cuff|elastic|flare|flounce|ruche|layer|loop|gender|interfacing|regulated|waistdarts)$/.test(n);
+  return /^пар_/.test(n) || /^facing(_|$)/.test(n) || /^(fabric|ruffle|seam_allowance|lining|waistband|cuff|elastic|flare|flounce|ruche|layer|loop|gender|interfacing|regulated|waistdarts|templates)$/.test(n);
 }
 /** пар_N → opt_N (option); остальное — как есть. */
 function optionRename(n: string): string { return n.replace(/(^|_)пар_/g, "$1opt_"); }
@@ -868,9 +869,10 @@ function translit(n: string): string {
 // 4. одно имя на деталь: вариант написания второй деталью не считается;
 // 5. перевод — из этого словаря; нет пары — значит имя вне правил, добавить её сюда.
 const PIECE_PHRASES: Record<string, string> = {
-  "BACK": "Спинка", "FRONT": "Перед", "SLEEVE": "Рукав", "WAISTBAND": "Пояс", "BACK WAISTBAND": "Пояс спинки", "FRONT WAISTBAND": "Пояс переда",
+  "BACK": "Спинка", "FRONT": "Полочка", "SLEEVE": "Рукав", "WAISTBAND": "Пояс", "BACK WAISTBAND": "Пояс спинки", "FRONT WAISTBAND": "Пояс переда",
   "FRONT FACING": "Обтачка переда", "BACK FACING": "Обтачка спинки", "NECK FACING": "Обтачка горловины", "PATCH POCKET": "Накладной карман",
-  "FRONT PLACKET": "Планка переда", "FRONT FACING PLACKET": "Подзор планки переда",
+  "FRONT PLACKET": "Планка переда", "FRONT FACING PLACKET": "Планка переда",
+  "FRONT MARKING": "Намелка полочки", "LEFT FRONT PLACKET BUTTONHOLE MARKING": "Намелка петель левой планки переда", "RIGHT FRONT PLACKET BUTTON MARKING": "Намелка пуговиц правой планки переда",
   "FUSIBLE INTERFACING FOR FRONT": "Клеевая переда", "FUSIBLE INTERFACING FOR POCKET": "Клеевая кармана",
   "SLEEVE CUFF": "Манжета рукава", "CUFF": "Манжета", "MAIN FABRIC": "Основная ткань", "FUSIBLE INTERFACING": "Клеевая", "RIB TRIMMING": "Рибана",
   // воротники, капюшон
@@ -930,7 +932,7 @@ const PIECE_PHRASES: Record<string, string> = {
   "BACK INTERFACING": "Клеевая спинки", "BACK INTERFACING LEFT": "Клеевая спинки левая", "BACK INTERFACING RIGHT": "Клеевая спинки правая",
   "FUSIBLE INTERFACING FOR WAISTBAND": "Клеевая пояса", "FLOUNCE": "Волан", "UPPER FLOUNCE": "Волан верхний", "LOWER FLOUNCE": "Волан нижний", "RUFFLE": "Оборка",
   "LOOP": "Шлёвка", "LACE FOR LOOPS": "Тесьма для петель", "ELASTIC": "Резинка", "SEAM BAND": "Бейка шва",
-  "TEMPLATE": "Шаблон", "BUTTON TEMPLATE": "Шаблон пуговиц", "BUTTONHOLE TEMPLATE": "Шаблон петель", "COLLAR POINT TEMPLATE": "Шаблон концов воротника",
+  "TEMPLATE": "Шаблон", "MARKING": "Намелка", "BUTTON TEMPLATE": "Шаблон пуговиц", "BUTTONHOLE TEMPLATE": "Шаблон петель", "COLLAR POINT TEMPLATE": "Шаблон концов воротника",
   "PATCH POCKET TEMPLATE": "Шаблон накладного кармана", "POCKET POSITION TEMPLATE": "Шаблон положения кармана", "INNER POCKET POSITION TEMPLATE": "Шаблон положения внутреннего кармана",
   "POGON": "Погон", "SHOULDER STRAP": "Погон", "WELT TEMPLATE": "Шаблон листочки", "LINING HAND OPENING TEMPLATE": "Шаблон отверстия в подкладке",
   // центральные части и шаблоны (по правилам)
@@ -956,9 +958,9 @@ export const TEXT_PHRASES: Record<string, string> = {
   "RIGHT FRONT SLEEVE SEAM": "Передний шов правого рукава", "RIGHT BACK SLEEVE SEAM": "Локтевой шов правого рукава",
   "LEFT FRONT SLEEVE SEAM": "Передний шов левого рукава", "LEFT BACK SLEEVE SEAM": "Локтевой шов левого рукава",
   "RIGHT": "Правая", "LEFT": "Левая", "SPLIT": "Разрез", "CUT": "Разрез", "CUTLINE": "Линия разреза", "GATHER": "Собрать", "EASE": "Посадить",
-  "CUT ON LEFT FRONT": "Кроить по левой полочке", "ARROW": "Стрелка", "BACK": "Спинка", "FRONT": "Перед", "ELASTIC": "Резинка",
+  "CUT ON LEFT FRONT": "Кроить по левой полочке", "ARROW": "Стрелка", "BACK": "Спинка", "FRONT": "Полочка", "ELASTIC": "Резинка",
   "ELASTIC LENGTH": "Длина резинки", "HEM": "Подгиб", "LEFT POCKET": "Левый карман", "POCKET LEFT": "Левый карман", "POCKET RIGHT": "Правый карман",
-  "LEFT_POCKET": "Левый карман", "SEAM BAND": "Бейка шва", "SEAM LEFT PLACKET": "Шов левой планки", "SEAM RIGHT PLACKET": "Шов правой планки",
+  "LEFT_POCKET": "Левый карман", "SEAM": "Шов", "SEAM BAND": "Бейка шва", "SEAM LEFT PLACKET": "Шов левой планки", "SEAM RIGHT PLACKET": "Шов правой планки",
 };
 /** Начало надписи с размером («HEM {…} ({hem}) cm») → русское начало. */
 export const TEXT_PREFIXES: [RegExp, string][] = [
@@ -1240,7 +1242,7 @@ class Gen {
         case "прибавка_у": fields.push(`allowanceZones: ${this.list(v, false)}`); break;
         case "цвет": fields.push(`color: ${this.expr(v)}`); break;
         // полотно без кавычек с числом деталей (вх_2дт) — не переменная, а само название
-        case "долевая": fields.push(`grain: ${this.list(v, false)}`); break;
+        case "долевая": fields.push(v.k === "num" ? "grain: null" : `grain: ${this.list(v, false)}`); break;
         case "полотно": fabrics.push(v.k === "id" && /_\d+дт/.test(v.name) ? JSON.stringify(v.name) : this.str(v)); break;
         case "код": fields.push(`code: ${this.str(v)}`); break;
         // кд = [левых, правых]: сколько деталей кроить — их сумма (рукав [1, 1] → 2, погон [2, 2] → 4)

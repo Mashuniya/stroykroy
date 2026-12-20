@@ -25,8 +25,8 @@ export interface PieceSpec {
   marks?: [number, number, number, number, MarkPlace][];
   /** Надсечки: точки; ставится проекция точки на контур (короткая засечка наружу). */
   notches?: Point[];
-  /** Долевая: [точка, угол°]; не задана — вертикально вниз, как в Leko. */
-  grain?: [Point, number];
+  /** Долевая: [точка, угол°]; не задана — вертикально вниз, как в Leko; null — без долевой. */
+  grain?: [Point, number] | null;
   /** Сколько раз кроить деталь (подпись «N дт» на лекале; не задано — одна деталь). */
   count?: number;
   /** Общий припуск на швы, см. */
@@ -407,7 +407,7 @@ export function writePiece(spec: PieceSpec): Piece {
   }
   // долевая
   let grain: Segment | null = null;
-  {
+  if (spec.grain !== null) {
     // не задана — вертикально вниз; в стороне от середины, чтобы не лечь на линию сгиба и на подпись детали
     const mid = centroidOf(v), xs = v.map((q) => q.x), aside = { x: mid.x + (Math.max(...xs) - Math.min(...xs)) * 0.25, y: mid.y };
     const [gp, ga] = spec.grain ?? [insidePoly(aside, v) ? aside : mid, 90];
