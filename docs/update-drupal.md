@@ -240,3 +240,46 @@ recipe_tracker, bootstrap_styles, bootstrap_layout_builder, gin (тема), gin_
     sudo -u www-data bin/drush config:export -y
     sudo -u www-data bin/drush state:set system.maintenance_mode 0 --input-format=integer
     # проверки: главная, каталог, товар, корзина, конфигуратор (POST /sk-api/api/preview), тестовое письмо, тестовый заказ
+
+## 10. Обновление ядра 21.12.2026 (Drupal 11.4.14 → 11.5.1) и новые советы
+
+Повод: 16.12.2026 вышли 11.4.15 (патч безопасности в ветке 11.4) и 11.5.1 (рекомендуемая), плюс 12.0.1.
+Взяли **11.5.1** — она закрывает тот же совет. 12.x не трогали.
+
+    cd /var/www/stroykroy
+    sudo -u www-data bin/drush sql:dump | gzip > ~/db-before-core-11.5.1-$(date +%F-%H%M).sql.gz
+    cp composer.json ~/composer.json.before-core-11.5.1; cp composer.lock ~/composer.lock.before-core-11.5.1
+    sudo -u www-data bin/drush state:set system.maintenance_mode 1 --input-format=integer
+    COMPOSER_ALLOW_SUPERUSER=1 php8.3 /usr/bin/composer update "drupal/core*" --with-all-dependencies --no-interaction 2>&1 | tail -40
+    sudo systemctl reload php8.3-fpm
+    sudo -u www-data bin/drush updb -y
+    sudo -u www-data bin/drush cr
+    sudo -u www-data bin/drush state:set system.maintenance_mode 0 --input-format=integer
+    sudo -u www-data bin/drush cr
+    sudo -u www-data bin/drush config:export -y
+
+После ядра `config:status` показал обычные для минорного обновления изменения схемы: `core.extension`,
+`filter.format.basic_html/restricted_html`, `system.site`, `field.storage.*.body`, `field.field.*.body`,
+отображения форм/представлений. Это лечится `config:export -y`, после которого `config:status` пуст.
+
+### Что ещё обновилось в этот день
+
+Мелкая партия (в тех же ветках): `smtp 1.5.0→1.6.0`, `admin_toolbar 3.6.3→3.8.0`,
+`bootstrap_styles 1.2.6→1.2.7`, `search_api 1.43.0→1.44.0`, `commerce_kickstart_demo 1.3.0→1.3.1`,
+`commerceguys/addressing 2.3.3→2.4.0`. Запустились обновления схемы `admin_toolbar_update_8006/8007`.
+
+**После обновлений Composer показал 5 новых советов по 3 пакетам** — их не было 8 декабря:
+
+| Пакет | Версия → | Что за совет |
+|---|---|---|
+| symfony/cache | 7.4.25 → **7.4.27** | CVE-2026-149635/149637 (high): Redis-адаптер без TLS (кластер/сентинел). Redis на сайте не используется — кеш в MySQL, практического риска не было |
+| composer/installers | 2.3.0 → **2.4.0** | path traversal через install name (dev-зависимость) |
+| vlucas/phpdotenv | 5.7.0 → **5.8.1** | два low (ReDoS) |
+
+Закрыто одним заходом: `composer update symfony/cache composer/installers vlucas/phpdotenv --with-dependencies`,
+FPM reload, `updb`, `cr`. Проверка: `composer audit --format=plain` → «No security vulnerability advisories found».
+
+Вывод: **`composer audit` обязательно запускать после каждого обновления** — новые советы появляются
+независимо от того, что мы обновили, и Composer пишет о них только в самом конце вывода.
+`symfony/cache` при обновлении ядра не подтянулся (его не фиксирует `drupal/core-recommended`), но и не был
+никем запрещён: `composer prohibits symfony/cache 7.4.27` — пусто.
