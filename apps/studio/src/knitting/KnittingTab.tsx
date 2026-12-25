@@ -361,6 +361,7 @@ const DEFAULT_GAUGE: Gauge = { stsPer10: 22, rowsPer10: 30, needles: 200 };
  */
 const GAUGE_PRESETS: Record<string, Gauge> = {
   "Жилет-Лайту": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
+  "Лайт-баран": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
 };
 
 /** Ряды резинки: 0 — считать по плотности глади. */
@@ -373,11 +374,13 @@ const DEFAULT_RIB_GAUGE: RibGauge = { rowsPer10: 0 };
 const RIB_GAUGE_PRESETS: Record<string, RibGauge> = {
   // Проба резинки 2×2 «через 1», осн. 5 / прист. 5: 30 рядов на 7 см.
   "Жилет-Лайту": { rowsPer10: 42.9 },
+  "Лайт-баран": { rowsPer10: 42.9 },
 };
 
 /** Детали, которые вяжутся резинкой: у них ряды берутся из плотности резинки. */
 const RIB_DETAIL_PRESETS: Record<string, Record<string, boolean>> = {
   "Жилет-Лайту": { "Низ": true, "Воротник": true, "Рукав": true },
+  "Лайт-баран": { "Воротник": true, "Планка": true },
 };
 
 interface MachineSettings {
@@ -407,6 +410,14 @@ const EMPTY_MACHINE: MachineSettings = {
 /** Настройки машины, подготовленные для конкретного построения. */
 const MACHINE_PRESETS: Record<string, MachineSettings> = {
   "Жилет-Лайту": {
+    carriage: "8",
+    ribber: "",
+    mode: "",
+    ribCarriage: "5",
+    ribRibber: "5",
+    ribMode: "2×2 через 1",
+  },
+  "Лайт-баран": {
     carriage: "8",
     ribber: "",
     mode: "",
@@ -481,7 +492,16 @@ function readGauge(raw: string): Gauge {
 function loadGauge(constructionId: string, name?: string): Gauge {
   try {
     const raw = localStorage.getItem(GAUGE_KEY(constructionId));
-    if (raw) return readGauge(raw);
+    if (raw) {
+      const saved = readGauge(raw);
+      const preset = name ? GAUGE_PRESETS[name.trim()] : undefined;
+      // Старая общая проба 28 × 40 без регулятора не должна перекрывать подготовленную плотность модели.
+      if (preset && saved.stsPer10 === 28 && saved.rowsPer10 === 40 && saved.needles === 200) {
+        localStorage.setItem(GAUGE_KEY(constructionId), JSON.stringify(preset));
+        return { ...preset };
+      }
+      return saved;
+    }
     // Пока у построения нет своей плотности — берём подготовленную для него.
     const preset = name ? GAUGE_PRESETS[name.trim()] : undefined;
     if (preset) return { ...preset };
