@@ -3565,7 +3565,8 @@ function PieceChart({
   // Внутренние линии детали (щели для лап, разрезы): те же координаты, что у контура.
   // У детали по сгибу линия тоже зеркалится — щелей должно быть две, по одной на каждой половине.
   const innerPaths: string[] = [];
-  const innerLabels: { y: number; text: string }[] = [];
+  const innerLabels: { x: number; y: number; text: string }[] = [];
+  const holeInfos: { xMin: number; xMax: number; yTop: number }[] = [];
   for (const line of analysis.inner) {
     for (const mirror of analysis.fold ? [false, true] : [false]) {
       innerPaths.push(
@@ -3590,10 +3591,27 @@ function PieceChart({
     const row = Math.max(1, Math.round(H - yChart));
     const xs = line.map((p) => p.x);
     const spanSts = Math.round(Math.abs(Math.max(...xs) - Math.min(...xs)) * sx);
+    const xMin = (Math.min(...xs) - analysis.bounds.minX) * sx;
+    const xMax = (Math.max(...xs) - analysis.bounds.minX) * sx;
+    const yTop = (Math.min(...line.map((p) => p.y)) - analysis.bounds.minY) * sy;
     innerLabels.push({
-      y: yChart,
+      x: (xMin + xMax) / 2,
+      y: yTop - 0.75,
       text: spanSts > 0 ? `ряд ${row} · закр./набр. ${spanSts} п.` : `ряд ${row}`,
     });
+    if (spanSts > 0) holeInfos.push({ xMin, xMax, yTop });
+  }
+  const gapLabels: { x: number; y: number; text: string }[] = [];
+  const holesByX = holeInfos.slice().sort((a, b) => a.xMin - b.xMin);
+  for (let i = 0; i < holesByX.length - 1; i++) {
+    const gap = holesByX[i + 1].xMin - holesByX[i].xMax;
+    if (gap > 0) {
+      gapLabels.push({
+        x: (holesByX[i].xMax + holesByX[i + 1].xMin) / 2,
+        y: Math.min(holesByX[i].yTop, holesByX[i + 1].yTop) - 0.75,
+        text: `между — ${Math.round(gap)} п.`,
+      });
+    }
   }
 
   return (
@@ -3663,8 +3681,13 @@ function PieceChart({
       {innerPaths.map((d, i) => (
         <path key={`in${i}`} d={d} className="kn-shape-inner" />
       ))}
-      {innerLabels.map(({ y, text }) => (
-        <text key={`il${y}-${text}`} x={2} y={y - 2} className="kn-chart-rowlabel">
+      {innerLabels.map(({ x, y, text }, i) => (
+        <text key={`il${i}`} x={x} y={y} textAnchor="middle" className="kn-chart-rowlabel">
+          {text}
+        </text>
+      ))}
+      {gapLabels.map(({ x, y, text }, i) => (
+        <text key={`ig${i}`} x={x} y={y} textAnchor="middle" className="kn-chart-gaplabel">
           {text}
         </text>
       ))}
