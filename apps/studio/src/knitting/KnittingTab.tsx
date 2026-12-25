@@ -282,20 +282,53 @@ function buildTechRows(
   // Пишем сразу по 2 ряда: операция только на чётном ряду,
   // одинаково с двух сторон. +3 значит по 3 слева и справа.
   if (smoothIncreases) {
+    const original = rows.map((r) => ({ ...r }));
     let planned = rows[0]?.stitches ?? 0;
     let phaseStart = planned;
     let phaseDir = 0;
     for (let i = 0; i < rows.length; i += 2) {
       const a = rows[i];
       const b = rows[i + 1];
+      const ao = original[i];
+      const bo = original[i + 1];
       if (!a) break;
-      a.stitches = planned;
-      a.delta = 0;
-      a.leftDelta = 0;
-      a.rightDelta = 0;
-      a.op = "none";
+      const aJump = Boolean(
+        ao &&
+          (ao.center ||
+            ao.op === "bind" ||
+            ao.op === "part" ||
+            Math.abs(ao.delta ?? 0) >= 8),
+      );
+      if (aJump && ao) {
+        a.stitches = ao.stitches;
+        a.delta = ao.delta;
+        a.op = ao.op;
+        a.leftDelta = ao.delta === null ? null : Math.round(ao.delta / 2);
+        a.rightDelta = a.leftDelta;
+        planned = a.stitches;
+        phaseStart = planned;
+        phaseDir = 0;
+      } else {
+        a.stitches = planned;
+        a.delta = 0;
+        a.leftDelta = 0;
+        a.rightDelta = 0;
+        a.op = "none";
+      }
       if (!b) break;
-      if (b.center || b.op === "bind" || b.op === "part") {
+      const bJump = Boolean(
+        bo &&
+          (bo.center ||
+            bo.op === "bind" ||
+            bo.op === "part" ||
+            Math.abs(bo.delta ?? 0) >= 8),
+      );
+      if (bJump && bo) {
+        b.stitches = bo.stitches;
+        b.delta = bo.delta;
+        b.op = bo.op;
+        b.leftDelta = bo.delta === null ? null : Math.round(bo.delta / 2);
+        b.rightDelta = b.leftDelta;
         planned = b.stitches;
         phaseStart = planned;
         phaseDir = 0;
@@ -337,7 +370,16 @@ function buildTechRows(
     }
   }
 
-  const visibleRows = smoothIncreases && visibleOnly ? rows.filter((r) => r.row % 2 === 0 || r.center) : rows;
+  const visibleRows = smoothIncreases && visibleOnly
+    ? rows.filter(
+        (r) =>
+          r.row % 2 === 0 ||
+          r.center ||
+          Math.abs(r.delta ?? 0) >= 8 ||
+          r.op === "bind" ||
+          r.op === "part",
+      )
+    : rows;
   if (allRows) return visibleRows;
   const changeRows = new Set(analysis.changes.map((c) => c.row));
   return visibleRows.filter(
@@ -3206,7 +3248,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                       ? "Все ряды подряд — отмечайте галочками то, что уже связано."
                       : "Только ряды, где меняется число петель."}{" "}
                     {symmetricDelta
-                      ? "Пишем сразу по 2 ряда: только чётные. «+3» в ряду 2 значит по 3 с каждой стороны; пока деталь расширяется — только прибавки, пока сужается — только убавки, без зигзага."
+                      ? "Пишем сразу по 2 ряда: чётные; большие переходы — отдельной строкой. «+3» в ряду 2 значит по 3 с каждой стороны; пока деталь расширяется — только прибавки, пока сужается — только убавки, без зигзага."
                       : "Δ — по кромкам, а не сумма на две стороны: «+5 справа» — прибавить 5 с правой стороны, «+2 по обеим» — по 2 с каждой."}{" "}
                     Большие Δ — закрыть группу петель (горловина, плечо, подмышка).
                     {sel.fold ? " Деталь по сгибу: вторая половина зеркальна." : ""}{" "}
