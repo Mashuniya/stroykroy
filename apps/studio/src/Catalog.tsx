@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ELEMENT_ROLES, SECTIONS, MODES, modeOf, type SavedConstruction } from "./constructions.js";
+import { ELEMENT_ROLES, SECTIONS, MODES, modeOf, craftOf, type SavedConstruction } from "./constructions.js";
 
 /** Список элементов вида kind, которые пользователь может выбрать для модели base. */
 export function allowedElements(list: SavedConstruction[], base: SavedConstruction, kind: string): SavedConstruction[] {
@@ -14,11 +14,14 @@ export function allowedElements(list: SavedConstruction[], base: SavedConstructi
  */
 export default function Catalog(p: {
   list: SavedConstruction[];
+  craft: "sew" | "knit";
+  onCraft: (craft: "sew" | "knit") => void;
   onOpen: (baseId: string, picked: Record<string, string>) => void;
   /** Загрузить файл .ALG прямо отсюда: «готовое изделие» или основа конструктора. */
   onImport?: (mode: "ready" | "constructor") => void;
 }) {
-  const allBases = p.list.filter((c) => (c.kind ?? "base") === "base");
+  const list = p.list.filter((c) => craftOf(c) === p.craft);
+  const allBases = list.filter((c) => (c.kind ?? "base") === "base");
   const [mode, setMode] = useState<"ready" | "constructor" | null>(null);
   const bases = mode ? allBases.filter((c) => modeOf(c) === mode) : allBases;
   const [section, setSection] = useState<string | null>(null);
@@ -35,6 +38,31 @@ export default function Catalog(p: {
 
   return (
     <div data-panel="catalog" style={{ padding: 4 }}>
+      <div data-cat-craft-tabs style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+        {(["sew", "knit"] as const).map((k) => (
+          <button
+            key={k}
+            data-cat-craft={k}
+            onClick={() => {
+              if (k === p.craft) return;
+              p.onCraft(k);
+              setMode(null);
+              setSection(null);
+              setCategory(null);
+              setModelId(null);
+            }}
+            style={{
+              ...btn,
+              padding: "6px 12px",
+              background: p.craft === k ? "#dff0e5" : "#fff",
+              borderColor: p.craft === k ? "#2f6f4f" : "#c7d6cd",
+              fontWeight: p.craft === k ? "bold" : "normal",
+            }}
+          >
+            {k === "sew" ? "Швейные (трикотаж)" : "Вязаные (машина)"}
+          </button>
+        ))}
+      </div>
       <div style={{ fontSize: 12.5, marginBottom: 8, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {crumb("Каталог", () => { setMode(null); setSection(null); setCategory(null); setModelId(null); })}
         {mode && <>› {crumb(MODES.find((m) => m.id === mode)!.title, () => { setSection(null); setCategory(null); setModelId(null); })}</>}
@@ -76,7 +104,7 @@ export default function Catalog(p: {
         <div>
           {mode === "constructor" && <div style={{ fontSize: 12.5, fontWeight: "bold", marginBottom: 6 }}>Дополнения к модели</div>}
           {mode === "constructor" && ELEMENT_ROLES.map((r) => {
-            const opts = allowedElements(p.list, model, r.kind);
+            const opts = allowedElements(list, model, r.kind);
             if (opts.length === 0) return null;
             return (
               <div key={r.kind} style={{ marginBottom: 10 }}>

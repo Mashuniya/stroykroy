@@ -8,6 +8,8 @@ import {
   type PieceAnalysis,
   type PieceLike,
 } from "./engine";
+import { encodeMonoPng } from "./ayabPng";
+import PhotoToPatternDialog, { type PhotoPatternSaveInput } from "./PhotoToPatternDialog";
 import "./knitting.css";
 
 const GAUGE_KEY = (constructionId: string) =>
@@ -1019,85 +1021,6 @@ function filePart(text: string): string {
   return text.replace(/[^\wА-Яа-яЁё.-]+/g, "_").slice(0, 60);
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Uint8Array): Uint8Array {  const typeBytes = new TextEncoder().encode(type);
-  const out = new Uint8Array(12 + data.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, data.length);
-  out.set(typeBytes, 4);
-  out.set(data, 8);
-  const crcInput = new Uint8Array(typeBytes.length + data.length);
-  crcInput.set(typeBytes);
-  crcInput.set(data, typeBytes.length);
-  view.setUint32(8 + data.length, crc32(crcInput));
-  return out;
-}
-
-async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const Ctor = (
-    window as unknown as {
-      CompressionStream?: new (format: string) => TransformStream<Uint8Array, Uint8Array>;
-    }
-  ).CompressionStream;
-  if (!Ctor) throw new Error("no CompressionStream");
-  const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new Ctor("deflate"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-/** PNG 1 бит/пиксель, ч/б — формат, который AYAB читает без пересчёта. */
-async function encodeMonoPng(width: number, height: number, rgba: Uint8ClampedArray): Promise<Blob> {
-  const rowBytes = Math.ceil(width / 8);
-  const raw = new Uint8Array((rowBytes + 1) * height);
-
-  for (let y = 0; y < height; y++) {
-    const row = y * (rowBytes + 1);
-    raw[row] = 0; // filter: none
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      const alpha = rgba[i + 3];
-      const light =
-        alpha < 128 ? 255 : 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
-      if (light >= 128) raw[row + 1 + (x >> 3)] |= 0x80 >> (x & 7);
-    }
-  }
-
-  const pixels = await deflate(raw);
-  const ihdr = new Uint8Array(13);
-  const view = new DataView(ihdr.buffer);
-  view.setUint32(0, width);
-  view.setUint32(4, height);
-  ihdr[8] = 1; // bit depth
-  ihdr[9] = 0; // grayscale
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  return new Blob(
-    [
-      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) as unknown as BlobPart,
-      pngChunk("IHDR", ihdr) as unknown as BlobPart,
-      pngChunk("IDAT", pixels) as unknown as BlobPart,
-      pngChunk("IEND", new Uint8Array(0)) as unknown as BlobPart,
-    ],
-    { type: "image/png" },
-  );
-}
-
 export interface KnittingTabProps {
   pieces: PieceLike[];
   title: string;
@@ -1124,6 +1047,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const [ayabState, setAyabState] = useState<AyabState>(() => loadAyabState(constructionId));
   const { library, assignments } = ayabState;
   const [showAyab, setShowAyab] = useState(true);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [ayabError, setAyabError] = useState<string | null>(null);
   const [ayabConn, setAyabConn] = useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [ayabVersion, setAyabVersion] = useState<string | null>(null);
@@ -1974,6 +1898,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     setRibGauge(loadRibGauge(constructionId, title));
     setRibDetails(loadRibDetails(constructionId, title));
     setAyabError(null);
+    setPhotoOpen(false);
   }, [constructionId, title]);
 
   useEffect(() => {
@@ -2361,6 +2286,61 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     window.open(url, "_blank");
   }
 
+  function savePhotoPattern(input: PhotoPatternSaveInput): string | null {
+    const width = Math.round(input.width);
+    const height = Math.round(input.height);
+    if (width < 1 || width > 200 || height < 1 || height > 500) {
+      return "Размер фото-схемы выходит за пределы AYAB: до 200 клеток в ширину и 500 в высоту.";
+    }
+    if (!/^data:image\/png;base64,/.test(input.dataUrl)) {
+      return "Не удалось подготовить PNG-рисунок для библиотеки.";
+    }
+    const cleanName = input.name.trim().slice(0, 80) || "Фото-схема";
+    const target = sel && input.assignToPiece ? sel : null;
+    if (target && (width > target.maxStitches || height > target.rows)) {
+      return `Рисунок ${width} × ${height} больше детали «${target.name}» (${target.maxStitches} × ${target.rows}). Уменьшите размер или сохраните его без назначения.`;
+    }
+    const created: LibraryPattern = {
+      id: newPatternId(),
+      dataUrl: input.dataUrl,
+      width,
+      height,
+      name: cleanName,
+      createdAt: Date.now(),
+    };
+    const nextLibrary = [...library, created];
+    const nextAssignments: Assignments = target
+      ? {
+          ...assignments,
+          [target.name]: {
+            patternId: created.id,
+            // Новый фото-мотив показываем на детали один раз по центру.
+            // Пользователь затем сможет включить повторы или сдвинуть его в обычной панели.
+            placement: {
+              repeatX: 1,
+              repeatY: 1,
+              centerX: true,
+              offsetX: 0,
+              offsetY: Math.round((target.rows - height) / 2),
+            },
+          },
+        }
+      : assignments;
+
+    if (!saveLibrary(nextLibrary)) {
+      return "Библиотека рисунков не помещается в локальное хранилище.";
+    }
+    if (target && !saveAssignments(constructionId, nextAssignments)) {
+      // Не оставляем в библиотеке рисунок, который не удалось назначить детали.
+      saveLibrary(library);
+      return "Не удалось назначить рисунок выбранной детали.";
+    }
+    setAyabState({ library: nextLibrary, assignments: nextAssignments });
+    setAyabError(null);
+    setShowAyab(true);
+    return null;
+  }
+
   function printSelected() {
     setPrintScope("one");
     window.setTimeout(() => window.print(), 150);
@@ -2721,6 +2701,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                       <button type="button" className="kn-btn" onClick={openNewAyabEditor}>
                         Новый
                       </button>
+                      <button
+                        type="button"
+                        className="kn-btn"
+                        title="Создать рисунок из фотографии"
+                        onClick={() => setPhotoOpen(true)}
+                      >
+                        Из фото
+                      </button>
                     </div>
                   )}
                   {pattern ? (
@@ -2771,6 +2759,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
                       </button>
                       <button type="button" className="kn-btn" onClick={openNewAyabEditor}>
                         Нарисовать
+                      </button>
+                      <button
+                        type="button"
+                        className="kn-btn"
+                        title="Создать рисунок из фотографии"
+                        onClick={() => setPhotoOpen(true)}
+                      >
+                        Из фото
                       </button>
                     </div>
                   )}
@@ -3280,6 +3276,14 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
             />,
             document.body,
           )}
+        {photoOpen && sel && !sel.error && (
+          <PhotoToPatternDialog
+            piece={{ name: sel.name, width: sel.maxStitches, height: sel.rows }}
+            gauge={{ stitchesPer10: selGauge.stsPer10, rowsPer10: selGauge.rowsPer10 }}
+            onSave={savePhotoPattern}
+            onClose={() => setPhotoOpen(false)}
+          />
+        )}
       </div>
     </div>
   );

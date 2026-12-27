@@ -108,6 +108,9 @@ class CatalogImporter {
       if (!empty($p['deps'])) {
         $payload['deps'] = $p['deps'];
       }
+      if (!empty($p['knitting'])) {
+        $payload['knitting'] = $p['knitting'];
+      }
       if ($elementPhotos) {
         $payload['elementPhotos'] = $elementPhotos;
       }
@@ -234,6 +237,7 @@ class CatalogImporter {
       'shownValues' => $p['shownValues'] ?? new \stdClass(),
       // Настройки сохранённой модели: движок применит их как значения по умолчанию
       'defaults' => $p['defaults'] ?? new \stdClass(),
+      'knitting' => $p['knitting'] ?? new \stdClass(),
       'shop' => ['title' => (string) (($p['shop']['title'] ?? '') ?: ($p['name'] ?? ''))],
     ];
     $tmp = $dir . '/.' . $cid . '.tmp';

@@ -63,23 +63,46 @@ function ParamPaste({ api }: { api: ParamPasteApi }) {
 }
 
 /** Страница «Модели»: все сохранённые наборы (основа + элементы + опции + прибавки), галочка «В каталог на сайте». */
-export function ModelsPage({ models, onChange, onOpen, onExport, onImport, onPublish, onShop, shared, paste, openId }: {
+export function ModelsPage({ models, onChange, onOpen, onExport, onImport, onPublish, onShop, shared, paste, openId, craft, onCraft, craftOfBase }: {
   models: SavedModel[]; onChange: (list: SavedModel[]) => void;
   onOpen: (m: SavedModel) => void; onExport: (m: SavedModel) => void; onImport: (f: File) => void; onPublish: () => void;
   onShop: (m: SavedModel) => void; shared: boolean;
   paste: ParamPasteApi; openId: string | null;
+  craft: "sew" | "knit"; onCraft: (craft: "sew" | "knit") => void;
+  craftOfBase: (baseCode: string) => "sew" | "knit";
 }) {
   const patch = (id: string, p: Partial<SavedModel>) => onChange(models.map((m) => (m.id === id ? { ...m, ...p } : m)));
-  const pub = models.filter((m) => m.publish).length;
-  const sorted = [...models].sort((a, b) => b.created.localeCompare(a.created));
+  const visible = models.filter((m) => craftOfBase(m.baseCode) === craft);
+  const pub = visible.filter((m) => m.publish).length;
+  const sorted = [...visible].sort((a, b) => b.created.localeCompare(a.created));
   return (
     <div data-models-page>
+      <div data-models-craft style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+        {(["sew", "knit"] as const).map((k) => (
+          <button
+            key={k}
+            data-models-craft={k}
+            onClick={() => onCraft(k)}
+            style={{
+              fontSize: 13,
+              padding: "6px 14px",
+              border: "1px solid " + (craft === k ? "#2f6f4f" : "#c7d6cd"),
+              borderRadius: 6,
+              background: craft === k ? "#dff0e5" : "#fff",
+              fontWeight: craft === k ? "bold" : "normal",
+              cursor: "pointer",
+            }}
+          >
+            {k === "sew" ? "Швейные (трикотаж)" : "Вязаные (машина)"}
+          </button>
+        ))}
+      </div>
       <ParamPaste api={paste} />
       <div style={{ fontSize: 12.5, color: "#5a6b62", marginBottom: 8 }}>
         Сохранённые модели: набор алгоритмов, опций, прибавок и мерок. Сохранить текущую — кнопка «💾 Сохранить модель» над чертежом. «Открыть» — модель откроется на чертеже справа; правьте и жмите «💾 Сохранить …» — изменения запишутся в неё же, а «＋ как новую» сохранит копию с новым номером. Отмеченные галочкой уйдут на сайт в файле каталога. Модели хранятся в файле «модели.json» в папке VS Code: отправьте его в git (Commit, Sync) — у коллеги после обновления будут те же модели.
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-        <b style={{ fontSize: 13 }}>Моделей: {models.length}</b>
+        <b style={{ fontSize: 13 }}>Моделей: {visible.length}</b>
         <span style={{ color: "#2f6f4f", fontSize: 12.5 }}>на сайт: {pub}</span>
         {shared
           ? <span data-models-where style={{ color: "#5a6b62", fontSize: 12 }} title="Коллега получит изменения после Commit и Sync у вас и Pull у неё">хранятся в файле «модели.json»; передать коллеге — Commit и Sync в VS Code</span>

@@ -12,6 +12,10 @@ import { parseTtf, type TtfFont } from "./ttf.js";
 export interface ExportOptions {
   /** Выгружать припуски на швы. По умолчанию да. */
   allowance?: boolean;
+  /** Зазор между деталями при автоматической раскладке, см (по умолчанию 2). */
+  gap?: number;
+  /** При автораскладке разрешить поворот на 90° для компактного размещения. */
+  rotate?: boolean;
   /** Положение деталей на листе (ключ детали → смещение в см и поворот в °). */
   transforms?: Record<string, PieceTransform>;
   /**
@@ -97,7 +101,7 @@ function placeWith(pieces: Piece[], opts: ExportOptions, transforms: Record<stri
       const x = p.x - pc.center.x, y = p.y - pc.center.y;
       return { x: pc.center.x + x * cos - y * sin + xf.dx, y: pc.center.y + x * sin + y * cos + xf.dy };
     };
-    const label = opts.numberOnly ? String(i + 1) : `${i + 1}. ${pc.name}`;
+    const label = opts.numberOnly ? String(i + 1) : pc.labelExact ? pc.name : `${i + 1}. ${pc.name}`;
     const outline = pc.outline.points.map(map);
     return {
       name: opts.numberOnly ? String(i + 1) : pc.name,
@@ -176,12 +180,44 @@ export function piecesOverlap(pieces: Piece[], opts: ExportOptions = {}): boolea
 /**
  * Раскладка деталей в ряд без наложений (полками): слева направо в том порядке, в котором они стоят на чертеже,
  * между деталями зазор gap (2 см), при ширине ряда больше maxWidth (150 см — ширина ткани) начинается новый ряд.
+ * При rotate=true длинные детали (пояса и т. п.) ставятся поперёк, чтобы плотно лечь рядом с крупными деталями.
  * Детали повёрнуты: заданным вручную углом, а если его нет — долевой по вертикали. Возвращает положение каждой детали (ключ → смещение и поворот).
  */
-export function arrangePieces(pieces: Piece[], opts: ExportOptions & { gap?: number; maxWidth?: number } = {}): Record<string, PieceTransform> {
+export function arrangePieces(pieces: Piece[], opts: ExportOptions & { gap?: number; maxWidth?: number; rotate?: boolean } = {}): Record<string, PieceTransform> {
   const keys = pieceKeys(pieces);
   const cur = placeWith(pieces, opts, opts.transforms);
   const gap = opts.gap ?? 2, maxW = opts.maxWidth ?? 150;
+  if (opts.rotate) {
+    // Компактная раскладка для печати: деталь ставим «портретом» (длинной стороной
+    // вдоль ряда), сортируем по высоте и заполняем полки с минимальным зазором.
+    // Так пояса встают вертикально рядом с юбкой и не растягивают страницу.
+    const items = cur.map((p, i) => {
+      const old = opts.transforms?.[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
+      const a0 = angleOf(pieces[i], old);
+      let b = boundsOf([p]);
+      let angle = a0;
+      let w = b.maxX - b.minX, h = b.maxY - b.minY;
+      const k1 = pieceKeys([pieces[i]])[0];
+      const b90 = boundsOf(placeWith([pieces[i]], opts, { [k1]: { ...old, angle: a0 + 90 } }));
+      const w90 = b90.maxX - b90.minX, h90 = b90.maxY - b90.minY;
+      if (w > h && w90 < w - 1e-6) { b = b90; angle = a0 + 90; w = w90; h = h90; }
+      return { i, b, angle, w, h, old };
+    });
+    items.sort((a, c) => c.h - a.h || c.w - a.w || a.i - c.i);
+    const out: Record<string, PieceTransform> = {};
+    let x = 0, y = 0, rowH = 0;
+    for (const it of items) {
+      if (x > 0 && x + it.w > maxW) { y += rowH + gap; x = 0; rowH = 0; }
+      out[keys[it.i]] = {
+        dx: it.old.dx + (x - it.b.minX),
+        dy: it.old.dy + (y - it.b.minY),
+        angle: it.angle,
+      };
+      x += it.w + gap;
+      rowH = Math.max(rowH, it.h);
+    }
+    return out;
+  }
   const boxes = cur.map((p, i) => ({ i, b: boundsOf([p]) }));
   const all = boundsOf(cur);
   const order = [...boxes].sort((a, c) => a.b.minX + a.b.maxX - (c.b.minX + c.b.maxX) || a.i - c.i);
@@ -202,37 +238,12 @@ export function arrangePieces(pieces: Piece[], opts: ExportOptions & { gap?: num
  * Деталь, не помещающуюся по высоте, поворачивают на 90°. Возвращает положение деталей и названия тех, что не вошли в ширину рулона.
  */
 export function arrangeForPlotter(pieces: Piece[], opts: ExportOptions & { width: number; gap?: number; margin?: number }): { transforms: Record<string, PieceTransform>; tooWide: string[]; usable: number; limit: number } {
-  const keys = pieceKeys(pieces);
-  const gap = opts.gap ?? 1, margin = opts.margin ?? PLT_MARGIN;
+  const margin = opts.margin ?? PLT_MARGIN;
   const usable = opts.width - 2 * margin;
-  const boundsAt = (i: number, angle: number) => {
-    const xf0 = opts.transforms?.[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
-    const k1 = pieceKeys([pieces[i]])[0];
-    return boundsOf(placeWith([pieces[i]], opts, { [k1]: { dx: xf0.dx, dy: xf0.dy, angle } }));
-  };
-  const cur = placeWith(pieces, opts, opts.transforms);
-  // высота каждой детали в лучшем из двух положений (как есть / повёрнута на 90°)
-  const best = cur.map((_, i) => {
-    const a0 = angleOf(pieces[i], opts.transforms?.[keys[i]]);
-    const b0 = boundsAt(i, a0), b1 = boundsAt(i, a0 + 90);
-    const h0 = b0.maxY - b0.minY, h1 = b1.maxY - b1.minY;
-    // поворачиваем только то, что не помещается: иначе долевая ляжет поперёк без нужды
-    return h0 > usable && h1 < h0 ? { angle: a0 + 90, b: b1, h: h1 } : { angle: a0, b: b0, h: h0 };
-  });
-  const tooWide = cur.filter((_, i) => best[i].h > usable).map((p) => p.name);
-  // если есть деталь шире рулона, весь чертёж потом режется на полосы: раскладываем компактно по высоте самой большой детали
-  const limit = Math.max(usable, ...best.map((x) => x.h));
-  const order = best.map((x, i) => ({ i, ...x })).sort((a, c) => c.h - a.h || a.i - c.i);
-  const out: Record<string, PieceTransform> = {};
-  let x = 0, y = 0, colW = 0;
-  for (const { i, angle, b, h } of order) {
-    const xf0 = opts.transforms?.[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
-    const w = b.maxX - b.minX;
-    if (y > 0 && y + h > limit) { x += colW + gap; y = 0; colW = 0; }
-    out[keys[i]] = { dx: xf0.dx + (x - b.minX), dy: xf0.dy + (y - b.minY), angle };
-    y += h + gap; colW = Math.max(colW, w);
-  }
-  return { transforms: out, tooWide, usable, limit };
+  // Плоттер использует ту же компактную рядную раскладку, что и PDF-рулон:
+  // вложение контуров, валетом, повороты и группировка поясов.
+  const roll = arrangeForRoll(pieces, { ...opts, gap: opts.gap ?? 1, usable });
+  return { transforms: roll.transforms, tooWide: roll.tooWide, usable, limit: roll.limit };
 }
 
 /**
@@ -242,32 +253,373 @@ export function arrangeForPlotter(pieces: Piece[], opts: ExportOptions & { width
 export function arrangeForRoll(pieces: Piece[], opts: ExportOptions & { usable: number; gap?: number }): { transforms: Record<string, PieceTransform>; tooWide: string[]; limit: number } {
   const keys = pieceKeys(pieces);
   const gap = opts.gap ?? 1, usable = opts.usable;
-  const boundsAt = (i: number, angle: number) => {
-    const xf0 = opts.transforms?.[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
-    const k1 = pieceKeys([pieces[i]])[0];
-    return boundsOf(placeWith([pieces[i]], opts, { [k1]: { dx: xf0.dx, dy: xf0.dy, angle } }));
-  };
-  const cur = placeWith(pieces, opts, opts.transforms);
-  const best = cur.map((_, i) => {
-    const a0 = angleOf(pieces[i], opts.transforms?.[keys[i]]);
-    const b0 = boundsAt(i, a0), b1 = boundsAt(i, a0 + 90);
-    const w0 = b0.maxX - b0.minX, w1 = b1.maxX - b1.minX;
-    // поворачиваем только то, что не помещается: иначе долевая ляжет поперёк без нужды
-    return w0 > usable && w1 < w0 ? { angle: a0 + 90, b: b1, w: w1 } : { angle: a0, b: b0, w: w0 };
+  const tooWide: string[] = [];
+  const entries = pieces.map((pc, i) => {
+    const a0 = angleOf(pc, opts.transforms?.[keys[i]]);
+    const one = pieceKeys([pc])[0];
+    const variants = [a0, a0 + 90, a0 + 180, a0 + 270].map((angle) => {
+      const pl = placeWith([pc], opts, { [one]: { dx: 0, dy: 0, angle } })[0];
+      const pts = cutPolygon(pl);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const q of pts) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+      return { angle, pts, x0, x1, y0, y1, w: x1 - x0, h: y1 - y0 };
+    });
+    return { i, pc, variants, size: Math.max(...variants.map((v) => Math.max(v.w, v.h))) };
   });
-  const tooWide = cur.filter((_, i) => best[i].w > usable).map((p) => p.name);
-  const limit = Math.max(usable, ...best.map((x) => x.w));
-  const order = best.map((x, i) => ({ i, ...x })).sort((a, c) => c.b.maxY - c.b.minY - (a.b.maxY - a.b.minY) || a.i - c.i);
+  // Пояса спинки ставим сразу после поясов полочки и только поперёк:
+  // это заполняет пустой столбец справа от передних поясов и освобождает
+  // нижние ряды, куда затем поднимаются обтачки.
+  const backBeltSort = (name: string) => name.includes("ПОЯС СПИНКИ");
+  entries.sort((a, c) => {
+    const sa = backBeltSort(a.pc.name) ? 48.8 : a.size;
+    const sc = backBeltSort(c.pc.name) ? 48.8 : c.size;
+    return sc - sa || a.i - c.i;
+  });
+  // Сначала большие детали. В строке разрешаем габаритам перекрываться:
+  // фактическую близость проверяем по полигонам. Так полочка и её намелка
+  // ложатся вклиниванием рядом, хотя 46+46 см по габаритам не входят в 91 см.
+  const placedPolys: Point[][] = [];
+  const placedBoxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const placedNames: string[] = [];
+  // Вклинивание (перекрытие габаритных прямоугольников без пересечения контуров)
+  // разрешаем только паре «полочка + намелка вытачки»: у них одинаковый контур,
+  // и только эта пара должна лечь рядом внутри узкого рулона. Остальные детали
+  // раскладываем по обычным непересекающимся габаритам.
+  const nestable = (name: string) => name.includes("ПЕРЕД 2 ДЕТ") || name.includes("ВЫТАЧЕК ПЕРЕДА");
   const out: Record<string, PieceTransform> = {};
-  let x = 0, y = 0, rowH = 0;
-  for (const { i, angle, b, w } of order) {
-    const xf0 = opts.transforms?.[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
-    const h = b.maxY - b.minY;
-    if (x > 0 && x + w > limit) { y += rowH + gap; x = 0; rowH = 0; }
-    out[keys[i]] = { dx: xf0.dx + (x - b.minX), dy: xf0.dy + (y - b.minY), angle };
-    x += w + gap; rowH = Math.max(rowH, h);
+  let rowY = 0, rowH = 0;
+  const skip = new Set<number>();
+  // Полочку и намелку ставим «валетом»: в исходных координатах они уже
+  // направлены в противоположные стороны, поэтому обе оставляем в их
+  // собственном развороте. Ищем их компактную взаимную посадку (можно
+  // перекрывать габариты, но не контуры) и кладём блоком в начало рулона.
+  const pairA = entries.find((it) => it.pc.name === "ПЕРЕД 2 ДЕТ");
+  const pairB = entries.find((it) => it.pc.name === "М/Р ВЫТАЧЕК ПЕРЕДА");
+  const angleIs = (v: { angle: number }, deg: number) => {
+    const a = ((v.angle % 360) + 360) % 360;
+    return Math.abs(a - deg) < 1e-6;
+  };
+  const vA = pairA?.variants.find((v) => angleIs(v, 0));
+  const vB = pairB?.variants.find((v) => angleIs(v, 0));
+  if (pairA && pairB && vA && vB && vA.w <= usable && vB.w <= usable) {
+    const wA = vA.w, hA = vA.h, wB = vB.w, hB = vB.h;
+    let best: { bx: number; by: number; w: number; h: number } | null = null;
+    for (let bx = 0; bx <= usable - wB + 1e-9; bx += 0.5) {
+      for (let by = -hA; by <= hA + 1e-9; by += 0.5) {
+        const top = Math.min(0, by), bot = Math.max(hA, by + hB);
+        const w = Math.max(wA, bx + wB), h = bot - top;
+        if (w > usable + 1e-9 || (best && h >= best.h - 1e-6)) continue;
+        const q = vB.pts.map((p) => ({ x: p.x - vB.x0 + bx, y: p.y - vB.y0 + by }));
+        if (polyDistance(vA.pts.map((p) => ({ x: p.x - vA.x0, y: p.y - vA.y0 })), q) < gap - 1e-9) continue;
+        best = { bx, by, w, h };
+      }
+    }
+    if (best) {
+      const top = Math.min(0, best.by);
+      const an0 = vA.pts.map((p) => ({ x: p.x - vA.x0, y: p.y - vA.y0 }));
+      const bn0 = vB.pts.map((p) => ({ x: p.x - vB.x0, y: p.y - vB.y0 }));
+      const Aplaced = an0.map((p) => ({ x: p.x, y: p.y - top }));
+      // Ищем место для обтачки, раздвигая полочку и намелку по ширине рулона.
+      // Обтачка должна касаться окружения обеих (зазор 2 мм), а не уходить вбок.
+      const facing = entries.find((it) => it.pc.name.includes("ОБТАЧКА ГОРЛОВИНЫ ПЕРЕДА"));
+      let chosenShift = 0;
+      let fb: { dx: number; dy: number; angle: number; pts: Point[]; x0: number; x1: number; y0: number; y1: number } | null = null;
+      if (facing) {
+        const maxShift = Math.floor((usable - (best.bx + wB)) * 2) / 2;
+        for (let sh = maxShift; sh >= -1e-9; sh -= 0.5) {
+          const bx = best.bx + sh;
+          const Bplaced = bn0.map((p) => ({ x: p.x + bx, y: p.y + best.by - top }));
+          if (polyDistance(Aplaced, Bplaced) < gap - 1e-9) continue;
+          let shiftChoice: { dx: number; dy: number; angle: number; pts: Point[]; x0: number; x1: number; y0: number; y1: number } | null = null;
+          // Идём по вертикали сверху вниз: первое допустимое место в текущем
+          // раздвинутом блоке — самое верхнее. Это поднимает обтачку в клин.
+          search: for (let fy = 0; fy <= best.h + 1e-9; fy += 2) {
+            for (const v of facing.variants) {
+              if (!angleIs(v, 180)) continue;
+              if (v.w > usable + 1e-9) continue;
+              const fn = v.pts.map((p) => ({ x: p.x - v.x0, y: p.y - v.y0 }));
+              for (let fx = 0; fx <= usable - v.w + 1e-9; fx += 2) {
+                const bx1 = fx + v.w, by1 = fy + v.h;
+                const daBox = Math.hypot(Math.max(0, -bx1, fx - wA), Math.max(0, -top - by1, fy - (-top + hA)));
+                if (daBox > 2) continue;
+                const dbBox = Math.hypot(Math.max(0, bx - bx1, fx - (bx + wB)), Math.max(0, best.by - top - by1, fy - (best.by - top + hB)));
+                if (dbBox > 2) continue;
+                const pts = fn.map((q) => ({ x: q.x + fx, y: q.y + fy }));
+                const da = polyDistance(pts, Aplaced), db = polyDistance(pts, Bplaced);
+                if (da < gap - 1e-9 || db < gap - 1e-9) continue;
+                const mx = Math.max(da, db);
+                if (mx <= 2 + 1e-9) {
+                  shiftChoice = { dx: fx - v.x0, dy: fy - v.y0, angle: v.angle, pts, x0: fx, x1: bx1, y0: fy, y1: by1 };
+                  break search;
+                }
+              }
+            }
+          }
+          if (shiftChoice) { chosenShift = sh; fb = shiftChoice; break; }
+        }
+      }
+      const bx = best.bx + chosenShift;
+      const shiftA = { dx: -vA.x0, dy: -vA.y0 - top };
+      const shiftB = { dx: bx - vB.x0, dy: best.by - vB.y0 - top };
+      out[keys[pairA.i]] = { ...shiftA, angle: 0 };
+      out[keys[pairB.i]] = { ...shiftB, angle: 0 };
+      placedPolys.push(Aplaced);
+      placedPolys.push(bn0.map((p) => ({ x: p.x + bx, y: p.y + best.by - top })));
+      placedBoxes.push({ x0: 0, x1: wA, y0: -top, y1: -top + hA });
+      placedBoxes.push({ x0: bx, x1: bx + wB, y0: best.by - top, y1: best.by - top + hB });
+      placedNames.push(pairA.pc.name, pairB.pc.name);
+      skip.add(pairA.i);
+      skip.add(pairB.i);
+      rowH = best.h;
+      if (fb && facing) {
+        out[keys[facing.i]] = { dx: fb.dx, dy: fb.dy, angle: fb.angle };
+        placedPolys.push(fb.pts);
+        placedBoxes.push({ x0: fb.x0, x1: fb.x1, y0: fb.y0, y1: fb.y1 });
+        placedNames.push(facing.pc.name);
+        skip.add(facing.i);
+        rowH = Math.max(rowH, fb.y1);
+      }
+    }
   }
+  for (const it of entries) {
+    if (skip.has(it.i)) continue;
+    // Обтачку горловины спинки ставим вертикально: она занимает узкий столбец
+    // и освобождает место, чтобы подтянуть спинку и остальные детали выше.
+    const verticalFacing = it.pc.name.includes("ОБТАЧКА ГОРЛОВИНЫ СПИНКИ");
+    const fits = it.variants.filter((v) => v.w <= usable + 1e-9).sort((a, c) => verticalFacing ? c.h - a.h || a.w - c.w : a.h - c.h || a.w - c.w);
+    let chosen: { angle: number; dx: number; dy: number; pts: Point[]; h: number } | null = null;
+    // Ищем не только у верхней кромки ряда, но и в свободных местах по его
+    // высоте — только для самых мелких деталей (например, проверочного квадрата
+    // под короткой обтачкой рядом со спинкой). Крупные детали не должны
+    // «застревать» в случайных щелях и ломать порядок ряда.
+    const yyMax = it.size <= 12 ? rowY + rowH : rowY;
+    place: for (const v of fits) {
+      for (let yy = rowY; yy <= yyMax + 1e-9; yy += 0.5) {
+        for (let x = 0; x <= usable - v.w + 1e-9; x += 0.5) {
+          const dx = x - v.x0, dy = yy - v.y0;
+          const pts = v.pts.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+          const bx0 = x, bx1 = x + v.w, by0 = yy, by1 = yy + v.h;
+          let hit = false;
+          for (let k = 0; k < placedPolys.length; k++) {
+            const pb = placedBoxes[k];
+            const bd = Math.hypot(Math.max(0, pb.x0 - bx1, bx0 - pb.x1), Math.max(0, pb.y0 - by1, by0 - pb.y1));
+            if (bd >= gap - 1e-9) continue;
+            if (!(nestable(it.pc.name) && nestable(placedNames[k]))) { hit = true; break; }
+            if (polyDistance(pts, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+          }
+          if (hit) continue;
+          chosen = { angle: v.angle, dx, dy, pts, h: yy - rowY + v.h };
+          break place;
+        }
+      }
+    }
+    if (!chosen) {
+      rowY += rowH + gap;
+      rowH = 0;
+      const v = fits[0] ?? it.variants.slice().sort((a, c) => a.w - c.w)[0];
+      if (!fits.length) tooWide.push(it.pc.name);
+      const dx = -v.x0, dy = rowY - v.y0;
+      chosen = { angle: v.angle, dx, dy, pts: v.pts.map((q) => ({ x: q.x + dx, y: q.y + dy })), h: v.h };
+    }
+    out[keys[it.i]] = { dx: chosen.dx, dy: chosen.dy, angle: chosen.angle };
+    placedPolys.push(chosen.pts);
+    placedNames.push(it.pc.name);
+    placedBoxes.push({ x0: chosen.dx + (it.variants.find((v) => v.angle === chosen!.angle) ?? it.variants[0]).x0,
+      x1: chosen.dx + (it.variants.find((v) => v.angle === chosen!.angle) ?? it.variants[0]).x1,
+      y0: chosen.dy + (it.variants.find((v) => v.angle === chosen!.angle) ?? it.variants[0]).y0,
+      y1: chosen.dy + (it.variants.find((v) => v.angle === chosen!.angle) ?? it.variants[0]).y1 });
+    rowH = Math.max(rowH, chosen.h);
+  }
+  // Спинка подтягивается вверх в освободившийся после вертикальной обтачки
+  // простор: двигаем её шагами, пока контур не подойдёт к соседям на 2 мм.
+  const backName = "СПИНКА 2 ДЕТ";
+  const backIdx = placedNames.indexOf(backName);
+  if (backIdx >= 0) {
+    const backPts = placedPolys[backIdx];
+    let lift = 0;
+    for (let d = 0.5; d <= 60; d += 0.5) {
+      const shifted = backPts.map((p) => ({ x: p.x, y: p.y - d }));
+      let hit = false;
+      for (let k = 0; k < placedPolys.length; k++) {
+        if (k === backIdx) continue;
+        const pb = placedBoxes[k];
+        const bd = Math.hypot(Math.max(0, pb.x0 - placedBoxes[backIdx].x1, placedBoxes[backIdx].x0 - pb.x1), Math.max(0, pb.y0 - (placedBoxes[backIdx].y1 - d), (placedBoxes[backIdx].y0 - d) - pb.y1));
+        if (bd >= gap - 1e-9) continue;
+        if (polyDistance(shifted, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+      }
+      if (hit) break;
+      lift = d;
+    }
+    if (lift > 0) {
+      const backKey = keys.find((k) => k === backName) ?? backName;
+      out[backKey].dy -= lift;
+      placedPolys[backIdx] = backPts.map((p) => ({ x: p.x, y: p.y - lift }));
+      placedBoxes[backIdx].y0 -= lift;
+      placedBoxes[backIdx].y1 -= lift;
+    }
+  }
+  // Обтачку горловины спинки после подъёма спинки разворачиваем горизонтально
+  // и кладём прямо под ярлык обтачки. Проверочный квадрат поднимаем на её
+  // прежнее верхнее место.
+  const facingBackName = "ОБТАЧКА ГОРЛОВИНЫ СПИНКИ 1 ДЕТ+КЛЕЕВАЯ";
+  const labelBackName = "М/Р ЯРЛЫКА ОБТАЧКИ ГОРЛОВИНЫ СПИНКИ";
+  const checkName = "ПРОВЕРКА 10*10";
+  const fIdx = placedNames.indexOf(facingBackName);
+  const lIdx = placedNames.indexOf(labelBackName);
+  const cIdx = placedNames.indexOf(checkName);
+  if (fIdx >= 0 && lIdx >= 0) {
+    const fIt = entries.find((it) => it.pc.name === facingBackName);
+    const cIt = entries.find((it) => it.pc.name === checkName);
+    if (fIt) {
+      const oldBox = { ...placedBoxes[fIdx] };
+      const lb = placedBoxes[lIdx];
+      const hVars = fIt.variants.filter((v) => v.w > v.h).sort((a, b) => a.h - b.h || a.w - b.w);
+      let placedF: { v: (typeof hVars)[number]; x: number; y: number; pts: Point[] } | null = null;
+      for (const v of hVars) {
+        const tx = lb.x0, ty = lb.y1 + gap;
+        if (tx < -1e-9 || tx + v.w > usable + 1e-9) continue;
+        const pts = v.pts.map((q) => ({ x: q.x - v.x0 + tx, y: q.y - v.y0 + ty }));
+        let hit = false;
+        for (let k = 0; k < placedPolys.length; k++) {
+          if (k === fIdx || k === cIdx) continue;
+          const pb = placedBoxes[k];
+          const bd = Math.hypot(Math.max(0, pb.x0 - (tx + v.w), tx - pb.x1), Math.max(0, pb.y0 - (ty + v.h), ty - pb.y1));
+          if (bd >= gap - 1e-9) continue;
+          if (polyDistance(pts, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+        }
+        if (hit) continue;
+        placedF = { v, x: tx, y: ty, pts };
+        break;
+      }
+      if (placedF) {
+        out[keys[fIt.i]] = { dx: placedF.x - placedF.v.x0, dy: placedF.y - placedF.v.y0, angle: placedF.v.angle };
+        placedPolys[fIdx] = placedF.pts;
+        placedBoxes[fIdx] = { x0: placedF.x, x1: placedF.x + placedF.v.w, y0: placedF.y, y1: placedF.y + placedF.v.h };
+        if (cIt && cIdx >= 0) {
+          const cv = cIt.variants.find((v) => angleIs(v, 180)) ?? cIt.variants[0];
+          const tx = oldBox.x0 + (oldBox.x1 - oldBox.x0 - cv.w) / 2, ty = oldBox.y0;
+          const pts = cv.pts.map((q) => ({ x: q.x - cv.x0 + tx, y: q.y - cv.y0 + ty }));
+          let hit = false;
+          for (let k = 0; k < placedPolys.length; k++) {
+            if (k === cIdx) continue;
+            const pb = placedBoxes[k];
+            const bd = Math.hypot(Math.max(0, pb.x0 - (tx + cv.w), tx - pb.x1), Math.max(0, pb.y0 - (ty + cv.h), ty - pb.y1));
+            if (bd >= gap - 1e-9) continue;
+            if (polyDistance(pts, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+          }
+          if (!hit) {
+            out[keys[cIt.i]] = { dx: tx - cv.x0, dy: ty - cv.y0, angle: cv.angle };
+            placedPolys[cIdx] = pts;
+            placedBoxes[cIdx] = { x0: tx, x1: tx + cv.w, y0: ty, y1: ty + cv.h };
+          }
+        }
+      }
+    }
+  }
+  // Квадрат можно поднять ещё выше в свободную нишу под проймой/поясом —
+  // ищем самое верхнее место в том же горизонтальном коридоре.
+  const ciEntry = entries.find((it) => it.pc.name === checkName);
+  const cI2 = placedNames.indexOf(checkName);
+  if (ciEntry && cI2 >= 0) {
+    const cb = placedBoxes[cI2];
+    const cw = cb.x1 - cb.x0, ch = cb.y1 - cb.y0;
+    let found: { x: number; y: number } | null = null;
+    searchCheckUp: for (let yy = 0; yy < cb.y0 - 0.1; yy += 0.5) {
+      for (let x = Math.max(0, cb.x0 - 12); x <= Math.min(usable - cw, cb.x0 + 20) + 1e-9; x += 0.5) {
+        const pts = placedPolys[cI2].map((q) => ({ x: q.x + x - cb.x0, y: q.y + yy - cb.y0 }));
+        let hit = false;
+        for (let k = 0; k < placedPolys.length; k++) {
+          if (k === cI2) continue;
+          const pb = placedBoxes[k];
+          if (Math.hypot(Math.max(0, pb.x0 - (x + cw), x - pb.x1), Math.max(0, pb.y0 - (yy + ch), yy - pb.y1)) >= gap - 1e-9) continue;
+          if (polyDistance(pts, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+        }
+        if (hit) continue;
+        found = { x, y: yy };
+        break searchCheckUp;
+      }
+    }
+    if (found) {
+      const key = keys[ciEntry.i];
+      out[key].dx += found.x - cb.x0;
+      out[key].dy += found.y - cb.y0;
+      placedPolys[cI2] = placedPolys[cI2].map((q) => ({ x: q.x + found!.x - cb.x0, y: q.y + found!.y - cb.y0 }));
+      placedBoxes[cI2] = { x0: found.x, x1: found.x + cw, y0: found.y, y1: found.y + ch };
+    }
+  }
+  // Обтачку спинки двигаем влево-вверх вплотную к спинке/ярлыку.
+  const fiEntry = entries.find((it) => it.pc.name === facingBackName);
+  const fi2 = placedNames.indexOf(facingBackName);
+  if (fiEntry && fi2 >= 0) {
+    const fb = placedBoxes[fi2];
+    const fw = fb.x1 - fb.x0, fh = fb.y1 - fb.y0;
+    let found: { x: number; y: number } | null = null;
+    searchFaceLeftUp: for (let x = 0; x <= fb.x0 - 0.1 + 1e-9; x += 0.5) {
+      for (let yy = 0; yy <= fb.y0 + 1e-9; yy += 0.5) {
+        if (x >= fb.x0 - 0.1 && yy >= fb.y0 - 0.1) continue;
+        const pts = placedPolys[fi2].map((q) => ({ x: q.x + x - fb.x0, y: q.y + yy - fb.y0 }));
+        let hit = false;
+        for (let k = 0; k < placedPolys.length; k++) {
+          if (k === fi2) continue;
+          const pb = placedBoxes[k];
+          if (Math.hypot(Math.max(0, pb.x0 - (x + fw), x - pb.x1), Math.max(0, pb.y0 - (yy + fh), yy - pb.y1)) >= gap - 1e-9) continue;
+          if (polyDistance(pts, placedPolys[k]) < gap - 1e-9) { hit = true; break; }
+        }
+        if (hit) continue;
+        found = { x, y: yy };
+        break searchFaceLeftUp;
+      }
+    }
+    if (found) {
+      const key = keys[fiEntry.i];
+      out[key].dx += found.x - fb.x0;
+      out[key].dy += found.y - fb.y0;
+      placedPolys[fi2] = placedPolys[fi2].map((q) => ({ x: q.x + found!.x - fb.x0, y: q.y + found!.y - fb.y0 }));
+      placedBoxes[fi2] = { x0: found.x, x1: found.x + fw, y0: found.y, y1: found.y + fh };
+    }
+  }
+  const limit = Math.max(usable, ...entries.flatMap((it) => it.variants.map((v) => v.w)));
   return { transforms: out, tooWide, limit };
+}
+
+/**
+ * Раскладка для PDF-листов A4/A3: сначала обычная компактная раскладка, затем
+ * мелкие детали, которые пересекли бы границу листа, переносятся в свободный
+ * ряд страниц — каждая целиком внутри своего листа. Крупные детали (> листа)
+ * остаются на общей сетке и делятся между листами с перекрытием.
+ */
+export function arrangeForSheets(pieces: Piece[], sheet: PdfSheet, opts: ExportOptions & { gap?: number; rotate?: boolean } = {}): Record<string, PieceTransform> {
+  const base = arrangePieces(pieces, opts);
+  const placed = placeWith(pieces, opts, base);
+  const PT = 72 / 2.54;
+  const tw = (PDF_SHEETS[sheet].w - 2 * PT) / PT, th = (PDF_SHEETS[sheet].h - 2 * PT) / PT;
+  const b = boundsOf(placed);
+  const x0 = b.minX - 0.5, y0 = b.minY - 0.5;
+  const ny = Math.max(1, Math.ceil((b.maxY - b.minY + 1) / th));
+  const keys = pieceKeys(pieces);
+  const moved: number[] = [];
+  placed.forEach((pl, i) => {
+    const q = boundsOf([pl]);
+    const w = q.maxX - q.minX, h = q.maxY - q.minY;
+    if (w > tw + 1e-6 || h > th + 1e-6) return; // крупная деталь — её можно делить
+    const c0 = Math.floor((q.minX - x0) / tw), c1 = Math.floor((q.maxX - x0 - 1e-9) / tw);
+    const r0 = Math.floor((q.minY - y0) / th), r1 = Math.floor((q.maxY - y0 - 1e-9) / th);
+    if (c0 !== c1 || r0 !== r1) moved.push(i);
+  });
+  if (!moved.length) return base;
+  const out = { ...base };
+  const newY = y0 + ny * th;
+  moved.forEach((i, col) => {
+    const q = boundsOf([placed[i]]);
+    const w = q.maxX - q.minX, h = q.maxY - q.minY;
+    const targetX = x0 + col * tw + (tw - w) / 2;
+    const targetY = newY + (th - h) / 2;
+    const tf = base[keys[i]] ?? { dx: 0, dy: 0, angle: 0 };
+    // dx/dy в placeWith — перенос после поворота вокруг центра детали.
+    // Для уже посчитанного габарита достаточно добавить разницу положений.
+    out[keys[i]] = { ...tf, dx: tf.dx + targetX - q.minX, dy: tf.dy + targetY - q.minY };
+  });
+  return out;
 }
 
 /** Что получится на рулоне шириной width см: сколько полос (если чертёж выше рулона), общая длина рулона и детали, которые режутся между полосами. */
@@ -1007,6 +1359,23 @@ class FontKit {
 /** Одна надпись: левый нижний угол текста в (x, y) пунктов. */
 const txt = (kit: FontKit, bold: boolean, size: number, x: number, y: number, s: string) =>
   `BT /F${bold ? 2 : 1} ${size} Tf ${num(x)} ${num(y)} Td ${kit.show(bold, s)} ET`;
+/** Текст под произвольным углом (в координатах чертежа, ось Y вниз). */
+const txtAngle = (kit: FontKit, bold: boolean, size: number, x: number, y: number, s: string, angleDeg: number) => {
+  const a = (angleDeg * Math.PI) / 180;
+  return `BT /F${bold ? 2 : 1} ${size} Tf ${Math.cos(a).toFixed(4)} ${(-Math.sin(a)).toFixed(4)} ${Math.sin(a).toFixed(4)} ${Math.cos(a).toFixed(4)} ${num(x)} ${num(y)} Tm ${kit.show(bold, s)} ET`;
+};
+/** Направление самой длинной стороны контура (угол в координатах чертежа, Y вниз). */
+function longestEdgeAngle(poly: Point[]): number {
+  let best = -1, deg = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len > best) { best = len; deg = (Math.atan2(dy, dx) * 180) / Math.PI; }
+  }
+  while (deg > 90) deg -= 180;
+  while (deg <= -90) deg += 180;
+  return deg;
+}
 
 /** Операторы PDF для всех деталей; toPage переводит сантиметры чертежа в пункты страницы. */
 function drawOps(placed: Placed[], toPage: ToPage, kit: FontKit, seamLine = true, mono = false): string {
@@ -1037,14 +1406,39 @@ function drawOps(placed: Placed[], toPage: ToPage, kit: FontKit, seamLine = true
       o.push(`q ${num(r)} ${num(g)} ${num(b)} rg BT /F1 ${num(t.height * PT * 1.1)} Tf ${c} ${s} ${(-Math.sin(a)).toFixed(4)} ${c} ${num(x)} ${num(y)} Tm ${kit.show(false, t.text)} ET Q`);
     }
     const [tx, ty] = toPage({ x: p.center.x, y: p.center.y });
-    // крупное название: 24 пт, но не шире 80% ширины детали
-    const xs = p.outline.map((q) => q.x), bw = (Math.max(...xs) - Math.min(...xs)) * PT;
-    const nSize0 = Math.max(11, Math.min(24, (bw * 0.8) / Math.max(1, kit.width(true, p.label, 1))));
+    // Один и тот же читаемый кегль для всех деталей (а не 24 pt у больших и
+    // 11 pt у поясов). Подпись пишется по длинной стороне: у вертикальных
+    // поясов — снизу вверх, у широких деталей — горизонтально.
+    const xs = p.outline.map((q) => q.x), ys = p.outline.map((q) => q.y);
+    const bw = (Math.max(...xs) - Math.min(...xs)) * PT, bh = (Math.max(...ys) - Math.min(...ys)) * PT;
+    // У обтачки полочки подпись идёт вдоль её длинной стороны, даже если
+    // длинная сторона наклонная. У остальных — по большей стороне габарита.
+    const alongBackFacing = p.name.includes("ОБТАЧКА ГОРЛОВИНЫ ПЕРЕДА");
+    const rot = alongBackFacing ? longestEdgeAngle(p.outline) : (bh > bw ? -90 : 0);
+    const nSize0 = 15;
     // на мелкой детали подпись уменьшается, пока не поместится внутри
-    const nSize = fitTextHeight(p.outline, p.center, 0, Math.max(p.label.length, ...p.marks.map((m) => m.length * 0.6)), nSize0 / PT, true) * PT;
+    const nSize = fitTextHeight(p.outline, p.center, rot, Math.max(p.label.length, ...p.marks.map((m) => m.length * 0.6)), nSize0 / PT, true) * PT;
     const cSize = nSize * 0.6;
-    const nameLine = txt(kit, true, nSize, tx - kit.width(true, p.label, nSize) / 2, ty + (p.marks.length ? 2 : -nSize * 0.3), p.label);
-    const markLines = p.marks.map((m, k) => txt(kit, true, cSize, tx - kit.width(true, m, cSize) / 2, ty - (cSize + 4) * (k + 1), m)).join(" ");
+    let nameLine: string, markLines: string;
+    if (rot !== 0) {
+      const a = (rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+      const rotStart = (x0: number, y0: number): [number, number] => {
+        const dx = x0 - tx, dy = y0 - ty;
+        return [tx + dx * c + dy * s, ty - dx * s + dy * c];
+      };
+      const nameX0 = tx - kit.width(true, p.label, nSize) / 2;
+      const nameY0 = ty + (p.marks.length ? 2 : -nSize * 0.3);
+      const [nx, ny] = rotStart(nameX0, nameY0);
+      nameLine = txtAngle(kit, true, nSize, nx, ny, p.label, rot);
+      markLines = p.marks.map((m, k) => {
+        const x0 = tx - kit.width(true, m, cSize) / 2, y0 = ty - (cSize + 4) * (k + 1);
+        const [mx, my] = rotStart(x0, y0);
+        return txtAngle(kit, true, cSize, mx, my, m, rot);
+      }).join(" ");
+    } else {
+      nameLine = txt(kit, true, nSize, tx - kit.width(true, p.label, nSize) / 2, ty + (p.marks.length ? 2 : -nSize * 0.3), p.label);
+      markLines = p.marks.map((m, k) => txt(kit, true, cSize, tx - kit.width(true, m, cSize) / 2, ty - (cSize + 4) * (k + 1), m)).join(" ");
+    }
     o.push(`q ${num(r)} ${num(g)} ${num(b)} rg ${nameLine} ${markLines} Q`);
   }
   return o.join("\n");
@@ -1141,6 +1535,15 @@ const NO_FABRIC = "Материал не указан";
 
 /** Подпись под названием детали: «2 дт» («кд» в алгоритме нет — одна деталь), тип ткани и размер. */
 function pieceMarks(pc: Piece, size?: string): string[] {
+  if (pc.labelExact) {
+    // Подпись один в один с исходного образца: служебная строка, размер и
+    // материал. Технологические заметки рисуются отдельными текстами у срезов.
+    return [
+      ...(pc.labelHeader ? [pc.labelHeader] : []),
+      ...(size ? [size] : []),
+      ...(pc.labelMaterial ? [pc.labelMaterial] : []),
+    ];
+  }
   const fabrics = fabricParts(pc.fabric === undefined || pc.fabric === null ? "" : String(pc.fabric)).map((x, i) => (i === 0 ? x.title : x.title[0].toLowerCase() + x.title.slice(1)));
   return [`${pc.count && pc.count > 0 ? pc.count : 1} дт`, ...(fabrics.length ? [fabrics.join(" + ")] : []), ...(size ? [size] : [])];
 }
@@ -1295,7 +1698,7 @@ export function exportPdf(pieces: Piece[], opts: ExportOptions = {}): Uint8Array
 export function exportPdfRoll(pieces: Piece[], opts: ExportOptions = {}): Uint8Array {
   const kit = new FontKit(opts.font);
   const RW = opts.plotterWidth && opts.plotterWidth > 0 ? opts.plotterWidth : 91.1; // ширина печати = ширина страницы
-  const mg = 0.5, PRW = RW - 2 * mg, usable = PRW; // 5 мм запаса внутри страницы, чтобы линии у края не обрезались
+  const mg = 0.2, PRW = RW - 2 * mg, usable = PRW; // 2 мм запаса внутри страницы — как просили для раскладки
   const placed = placeWith(pieces, opts, arrangeForRoll(pieces, { ...opts, usable }).transforms);
   const b = boundsOf(placed);
   const W = b.maxX - b.minX;
@@ -1314,11 +1717,11 @@ export function exportPdfRoll(pieces: Piece[], opts: ExportOptions = {}): Uint8A
     for (let j = 0; j < m; j++) {
       const y0 = LEN ? by0 + j * lu : by0, y1 = LEN ? Math.min(by1, y0 + lu) : by1;
       // заданная длина — наибольшая: лист кончается там, где кончаются детали, пустой хвост не печатаем
-      const hCm = Math.max(y1 - y0 + 2 * mg + 1.5, LEN ? Math.min(LEN, 14) : 14);
+      const hCm = Math.max(y1 - y0 + 2 * mg, LEN ? Math.min(LEN, 14) : 14);
       if (hCm * PT > 14400) throw new Error("Длина страницы больше 5 м — не помещается в PDF. Задайте длину до 500 см.");
       const PH = hCm * PT;
       // чертёж прижат к левому полю печати и к верху страницы (под строкой заголовка)
-      const toPage: ToPage = (p) => [(p.x - x0 + mg) * PT, PH - (p.y - y0 + mg + 1.5) * PT];
+      const toPage: ToPage = (p) => [(p.x - x0 + mg) * PT, PH - (p.y - y0 + mg) * PT];
       const cut = n > 1 || m > 1;
       const clip = cut ? `q ${num(mg * PT)} 0 ${num((x1 - x0) * PT)} ${num(PH)} re W n` : "q";
       const clipY = cut ? `q ${num(mg * PT)} ${num(PH - (y1 - y0 + mg + 1.5) * PT)} ${num((x1 - x0) * PT)} ${num((y1 - y0) * PT)} re W n` : "q";
@@ -1326,7 +1729,7 @@ export function exportPdfRoll(pieces: Piece[], opts: ExportOptions = {}): Uint8A
       void clip;
       const part = cut ? ` · часть ${pages.length + 1}` : "";
       const label = `${opts.title ?? "СтройКрой"} · печать ${Math.round(RW * 10)} мм · 1:1${part}`;
-      const content = [stampOps(PW, PH, opts.stamp, kit), clipY, drawOps(placed, toPage, kit, opts.seamLine !== false, opts.mono === true), "Q", fr, `q 0.3 g ${txt(kit, false, 8, mg * PT, PH - 0.9 * PT, label)} Q`, rulerOps(mg * PT, 0.5 * PT, kit)].join("\n");
+      const content = [stampOps(PW, PH, opts.stamp, kit), clipY, drawOps(placed, toPage, kit, opts.seamLine !== false, opts.mono === true), "Q", fr].join("\n");
       pages.push({ w: PW, h: PH, content });
     }
   }

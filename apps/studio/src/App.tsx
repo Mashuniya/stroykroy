@@ -11,16 +11,17 @@ import type { OrderIn, OrderOut } from "./order";
 import { loadModels, saveModels, nextModelCode, snapshotToOrderIn, snapshotToParamText } from "./models";
 import type { SavedModel } from "./models";
 import { ModelsPage } from "./ModelsPage";
+import GradingByIncrement from "./GradingByIncrement";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
   DEFAULT_MEASUREMENTS_W_164_96_104,
   DEFAULT_EASES,
   leko,
-  MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS, ostName,
+  MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS,
   STANDARD_FIGURE_GROUPS, getStandardFigure, findStandardFigure,
   BOY_FIGURES, BOY_FIGURE_GROUPS, getBoyFigure, findBoyFigure,
   GIRL_FIGURES, GIRL_FIGURE_GROUPS, getGirlFigure, findGirlFigure, DEFAULT_KID_FIGURE_ID,
-  MEN_FIGURES, MEN_FIGURE_GROUPS, getMenFigure, findMenFigure, kidMeasurementName,
+  MEN_FIGURES, MEN_FIGURE_GROUPS, getMenFigure, findMenFigure, kidMeasurementName, ostName,
   type Measurements,
   type Eases,
   applyParamList, evalParamExpr, type ParamListLine,
@@ -608,7 +609,7 @@ const GRADING_GROUPS: { key: string; title: string; figures: { gid: string; id: 
 ];
 
 export default function App() {
-  const [tab, setTab] = useState<"script" | "measurements" | "catalog" | "models" | "knitting">("script");
+  const [tab, setTab] = useState<"script" | "measurements" | "catalog" | "models" | "knitting" | "grading">("script");
   const [catalogCraft, setCatalogCraft] = useState<"sew" | "knit">("sew");
   const [modelsCraft, setModelsCraft] = useState<"sew" | "knit">("sew");
   const [M, setM] = useState<Measurements>({ ...DEFAULT_MEASUREMENTS_W_164_96_104 });
@@ -741,27 +742,6 @@ export default function App() {
   function setScript(next: string) {
     setConstructions((prev) => prev.map((c) => (c.id === currentId ? { ...c, script: next } : c)));
   }
-  /**
-   * Правка диапазона прибавки (ease_x_min / ease_x_max) прямо из окна «Переменные».
-   * Меняем правую часть присваивания в тексте построения (JS-скрипт) и в исходнике (.rb),
-   * чтобы значение не откатилось при повторном чтении из папки. false — такой строки нет.
-   */
-  function setEaseRange(easeKey: string, which: "min" | "max", rhs: string): boolean {
-    const key = `${easeKey}_${which}`;
-    const test = new RegExp(`(^|[\\s;])${key}\\s*=`, "m");
-    const hit = (txt?: string) => !!txt && test.test(txt);
-    const replaceAll = (txt: string) => txt.replace(new RegExp(`(${key}\\s*=\\s*)([^;\\n]+)`, "g"), (_m, p1: string) => `${p1}${rhs}`);
-    // проверяем синхронно: setConstructions может выполниться уже после возврата
-    if (!hit(current.script) && !hit(current.source)) return false;
-    setConstructions((prev) => prev.map((c) => {
-      if (c.id !== currentId) return c;
-      const nextScript = hit(c.script) ? replaceAll(c.script) : c.script;
-      const nextSource = hit(c.source) ? replaceAll(c.source!) : c.source;
-      if (nextScript === c.script && nextSource === c.source) return c;
-      return { ...c, script: nextScript, source: nextSource };
-    }));
-    return true;
-  }
   function insertOperator(op: OperatorDoc) {
     const varName = op.varBase ? freeVarName(op.varBase, script, op.varSuffix ?? "") : "";
     const line = op.template(varName);
@@ -884,7 +864,7 @@ export default function App() {
     setConstructions(r.list);
     return { msg: r.updated.length ? `обновлены изделия: ${r.updated.join(", ")}` : "ни одного изделия не обновлено", problems: r.problems };
   }
-  const catalogLocked = false; // сохранённые/каталожные модели тоже редактируются: правка делает модель несохранённой
+  const catalogLocked = catalogCodes.includes(current.name.trim().toUpperCase());
   function renameConstruction() {
     const name = window.prompt("Новое название построения:", current.name);
     if (!name) return;
@@ -954,10 +934,6 @@ export default function App() {
     return out;
   }, [inputVals, constructions, seamEff]);
   const [openOpt, setOpenOpt] = useState<string | null>(null); // какая опция раскрыта в полоске справа
-  // показывать все значения опции (из документа .rb) или только отмеченные «покупателю»
-  const [showAllOpts, setShowAllOpts] = useState<Record<string, boolean>>({});
-  // какая связь опций настраивается: обработка горловины или линия горловины спинки
-  const [depChild, setDepChild] = useState<"facing_t" | "opt_6">("facing_t");
   function setInputValue(name: string, v: number, id: string = currentId) {
     setInputVals((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: v } }));
   }
@@ -987,39 +963,15 @@ export default function App() {
   }
   // Изделие собирается из элементов: основа + рукав + воротник… Основа отдаёт export_*, элементы принимают import_* (chain.ts)
   const chain = useMemo(() => runChain(constructions, current, M, P, effVals, runSettings), [constructions, current, M, P, effVals, runSettings]);
-  // Несовместимые опции: с рукавом обработка проймы не нужна — сбрасываем её на 0,
-  // а opt_8 («рукав или пройма») переводим в длину рукава. Иначе пользователь нажмёт всё подряд и получит ошибку.
+  // С рукавом «Длина рукава» (opt_8) должна быть длиной, а не обработкой проймы (11–13): подставляем первую длину
   useEffect(() => {
     const el = chain.elements.find((e) => e.c.kind === "sleeve" || /рукав/i.test(e.role));
     if (!el) return;
-    const fs = chain.own.inputs.find((i) => i.name === "facing_s" && i.option);
-    if (fs && fs.value !== 0) setInputValue("facing_s", 0, currentId);
-    const o8 = chain.own.inputs.find((i) => i.name === "opt_8" && i.option);
-    if (o8 && (o8.value === 0 || (o8.value >= 11 && o8.value <= 13))) setInputValue("opt_8", 1, currentId);
-    // par_81 — «Форма выреза проймы» (par_401 — Strap halter, не трогаем)
-    const o81 = chain.own.inputs.find((i) => i.name === "opt_81" && i.option);
-    if (o81 && o81.values && o81.values.length) {
-      const first = Number(Array.isArray(o81.values[0]) ? o81.values[0][0] : o81.values[0]);
-      if (o81.value !== first) setInputValue("opt_81", first, currentId);
-    }
+    const inp = el.result.inputs.find((i) => i.name === "opt_8" && i.option);
+    if (!inp || (inp.value >= 1 && inp.value <= 6)) return;
+    setInputValue("opt_8", 1, el.c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chain]);
-  // Связи опций: если зависимая опция приняла недопустимое для родителя значение — сбрасываем
-  // на первое разрешённое (как на сайте), чтобы пользователь не получил ошибку.
-  useEffect(() => {
-    const deps = current.deps as Record<string, Record<string, Record<string, string[]>>> | undefined;
-    if (!deps) return;
-    const own = chain.own.inputs;
-    const byName = new Map(own.filter((i) => i.option).map((i) => [i.name, i]));
-    for (const [parentName, byVal] of Object.entries(deps)) {
-      const p = byName.get(parentName);
-      if (!p) continue;
-      for (const [childName, allowed] of Object.entries(byVal[String(p.value)] ?? {})) {
-        const c = byName.get(childName);
-        if (!c || !allowed.length) continue;
-        if (!allowed.includes(String(c.value))) setInputValue(childName, Number(allowed[0]), currentId);
-      }
-    }
-  }, [chain, current.deps]);
   const scriptResult = useMemo(() => ({ ...chain.own, pieces: chain.pieces }), [chain]);
   // Пол и возраст берутся из построения: gender = 1 (женщины) / 2 (мужчины) / не задан или 0 (унисекс — можно выбрать и женскую, и мужскую таблицу); age = 1 — ребёнок, age = 2 — взрослый (не задан — взрослый).
   // От них зависит, какая таблица типовых фигур доступна: женщины — ОСТ, мужчины — ГОСТ 17521-72, мальчики/девочки — ГОСТ 17917/17916.
@@ -1100,9 +1052,11 @@ export default function App() {
   function openFromCatalog(baseId: string, picked: Record<string, string>) {
     setConstructions((prev) => prev.map((c) => (c.id === baseId ? { ...c, attached: picked } : c)));
     setCurrentId(baseId);
-    // для себя показываем ВСЕ мерки: режим «Пользователь» (только отмеченные) включается кнопкой, а не сам
-    setUserView(false);
+    setUserView(true);
     setTab("measurements");
+  }
+  function patchShop(patch: Partial<ShopInfo>) {
+    patchCurrent({ shop: { ...(current.shop ?? {}), ...patch } });
   }
   /** Фото элемента (рукав и т. п.): показываются на сайте, когда элемент выбран. */
   async function addElementPhotos(files: FileList | null) {
@@ -1116,6 +1070,18 @@ export default function App() {
     }
     if (added.length) patchCurrent({ photos: [...have, ...added] });
   }
+  async function addShopPhotos(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const have = current.shop?.photos ?? [];
+    const room = SHOP_MAX_PHOTOS - have.length;
+    if (room <= 0) { showNotice(`Можно не больше ${SHOP_MAX_PHOTOS} фото.`); return; }
+    const added: string[] = [];
+    for (const f of Array.from(files).slice(0, room)) {
+      try { added.push(await photoToDataUrl(f)); } catch (e) { showNotice(`Фото «${f.name}»: ${(e as Error).message}`); }
+    }
+    if (added.length) patchShop({ photos: [...have, ...added] });
+  }
+
   /* ---------- витрина сохранённой модели: окно по галочке «В каталог на сайте» ---------- */
   async function addModelShopPhotos(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -1168,10 +1134,14 @@ export default function App() {
       if (!out.opt_6 || !out.opt_6.length) out.opt_6 = [101];
       return out;
     };
-    // Витрина сайта — только сохранённые модели (вкладка «Модели»). Изделия-конструкции на сайт больше не уходят:
-    // они остаются в мастерской как основа для моделей и элементов. Старые товары с сайта убираются при импорте
-    // (чего нет в файле — то скрывается с витрины).
-    const bases: SavedConstruction[] = [];
+    const bases = constructions.filter((c) => (c.kind ?? "base") === "base" && c.category);
+    const knittingInfo = (id: string) => {
+      let gauge: unknown = null;
+      let machine: unknown = null;
+      try { gauge = JSON.parse(localStorage.getItem("stroykroy.knitting.gauge.v1") ?? "null"); } catch { /* нет */ }
+      try { machine = JSON.parse(localStorage.getItem(`stroykroy.knitting.machine.${id}`) ?? "null"); } catch { /* нет */ }
+      return { gauge, machine };
+    };
     const products = bases.map((b) => {
       const elements: Record<string, { id: string; name: string; script: string; photos: string[]; sketch: unknown }[]> = {};
       // у готового изделия элементы публикуются, только если каталог явно их перечислил (рукав свитшота): для рисунка и сборки
@@ -1189,7 +1159,7 @@ export default function App() {
         currency: "RUB",
         photos: sh.photos ?? [],
       };
-      return { links, id: b.id, name: b.name, craft: craftOf(b), mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: shownAll(b) };
+      return { links, id: b.id, name: b.name, craft: craftOf(b), knitting: knittingInfo(b.id), mode: modeOf(b), section: b.section ?? "Женская одежда", category: b.category, script: b.script, shownOptions: b.shownOptions ?? null, elements, requiredElements: b.required ?? {}, defaultElements: b.attached ?? {}, shop, sketch: b.sketch ?? null, shownValues: shownAll(b) };
     });
     // Сохранённые модели: та же структура, что у изделий, плюс снимок настроек (размер, опции, прибавки).
     // Сайт создаёт из них товар, а движок применяет настройки как значения по умолчанию.
@@ -1222,7 +1192,7 @@ export default function App() {
       const modelCategory = (ms.category ?? "").trim() || base.category || "";
       return {
         model: true,
-        links, id: m.code, name: base.name, craft: craftOf(base), mode: "constructor" as const,
+        links, id: m.code, name: base.name, craft: craftOf(base), knitting: knittingInfo(base.id), mode: "constructor" as const,
         section: modelSection, category: modelCategory,
         script: base.script, shownOptions: base.shownOptions ?? null, elements,
         requiredElements: base.required ?? {}, defaultElements: attached,
@@ -1251,7 +1221,7 @@ export default function App() {
     const pubModels = modelProducts.filter((p) => p.shop.forSale);
     // Сохранённые модели, у которых не нашлась основа (её нет в папке алгоритмов): такие в файл не попадут
     const lostModels = models.filter((m) => !constructions.some((c) => (c.kind ?? "base") === "base" && c.name === m.baseCode)).map((m) => m.code);
-    if (pubModels.length === 0) { window.alert("В каталог попадают только сохранённые модели (вкладка «Модели») с галочкой «В каталог на сайте»." + (lostModels.length ? " Не найдена основа у моделей: " + lostModels.join(", ") + "." : "")); return; }
+    if (products.length === 0 && pubModels.length === 0) { window.alert("В каталог попадают модели, у которых указана категория (блок «В каталоге» на вкладке «Скрипт»), и сохранённые модели с галочкой «В каталог на сайте»." + (lostModels.length ? " Не найдена основа у моделей: " + lostModels.join(", ") + "." : "")); return; }
     // Модели, выставленные в магазин, но без цены или описания: файл всё равно сохраняем, но предупреждаем
     const incomplete = [...products, ...pubModels].filter((p) => p.shop.forSale && (!p.shop.price || !p.shop.description.trim() || p.shop.photos.length === 0));
     const blob = new Blob([JSON.stringify({ format: "stroykroy-catalog", version: 4, exportedAt: new Date().toISOString(), products, models: modelProducts }, null, 1)], { type: "application/json" });
@@ -1261,7 +1231,7 @@ export default function App() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     const notSale = products.filter((p) => !p.shop.forSale);
-    setModalText(`Файл каталога: сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.id).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : "") + (lostModels.length ? `\n\nНе найдена основа у моделей: ${lostModels.join(", ")} — в файл не попали.` : ""));
+    setModalText(`Файл каталога: изделий ${products.length}, сохранённых моделей ${pubModels.length}${pubModels.length ? " (" + pubModels.map((m) => m.id).join(", ") + ")" : ""}.\n\nНа сайт уйдут: ${products.filter((p) => p.shop.forSale).map((p) => p.shop.title || p.name).join(", ") || "ничего"}.` + (notSale.length ? `\n\nНЕ уйдут (не включено «Выставить лекала в магазин»): ${notSale.map((p) => p.shop.title || p.name).join(", ")}.` : "") + (incomplete.length ? `\n\nНе заполнены цена, описание или фото: ${incomplete.map((p) => p.shop.title).join(", ")}.` : "") + (lostModels.length ? `\n\nНе найдена основа у моделей: ${lostModels.join(", ")} — в файл не попали.` : ""));
   }
   // Опции для правой полоски: свои + опции подключённых элементов (у каждой группы свой владелец — id построения)
   const optionGroups = useMemo(() => {
@@ -1300,26 +1270,11 @@ export default function App() {
       return true;
     });
     for (const e of chain.elements) g.push({ id: e.c.id, title: `${e.role}: ${e.c.name}`, inputs: live(e.result) });
-    // Опции общие для всего изделия: показываем один раз — в группе основы (у неё есть подписи значений,
-    // например «Линия горловины переда: круглая, по шее»). У элементов те же имена — это дубли: скрываем,
-    // иначе в панели появляется вторая «Линия горловины переда» с голым числом (222).
-    // имя опции сравниваем без префикса: движок может отдать par_5, а основа объявляет opt_5 — это одна и та же опция
-    const normName = (n: string) => n.replace(/^(opt|par)_/, "");
-    const baseNames = new Set<string>(g[0].inputs.map((i) => normName(i.name)));
-    for (const x of g.slice(1)) x.inputs = x.inputs.filter((i) => !baseNames.has(normName(i.name)) && i.name !== "seam_allowance");
-    // Одинаковые опции (по имени без opt_/par_ и по подписи) оставляем один раз на всё изделие:
-    // у воротника своя «Линия горловины переда» — это тот же выбор, дублировать его не нужно.
-    const seenOpt = new Set<string>();
-    for (const x of g) {
-      x.inputs = x.inputs.filter((i) => {
-        const key = normName(i.name) + "|" + (i.title ?? "");
-        const byTitle = i.title ? "t|" + i.title : "";
-        if (seenOpt.has(key) || (byTitle && seenOpt.has(byTitle))) return false;
-        seenOpt.add(key);
-        if (byTitle) seenOpt.add(byTitle);
-        return true;
-      });
-    }
+    // опции общие для всего изделия: одна и та же показывается один раз — в группе элемента, который её тоже объявляет
+    // (например, «Ткань» у манжеты и окантовки), а не отдельно среди настроек основы
+    const seen = new Set<string>(["seam_allowance"]); // припуск на швы — в выпадающем списке над чертежом, не среди опций
+    for (const x of g.slice(1)) { x.inputs = x.inputs.filter((i) => !seen.has(i.name)); x.inputs.forEach((i) => seen.add(i.name)); }
+    g[0].inputs = g[0].inputs.filter((i) => !seen.has(i.name));
     return g.filter((x) => x.inputs.length > 0);
   }, [chain, currentId]);
   // «Материал» (основной / рибана) относится к деталям обработки: показываем, для чего он сейчас —
@@ -2061,26 +2016,7 @@ export default function App() {
   // Выделить переменную: подсветить на чертеже и показать её строку в коде
   // Клик (для .rb) или Ctrl+клик: открыть в VS Code ту строку .rb, где построена точка (если построение прочитано из .rb)
   // где в файлах .rb построена переменная: файл и строка в нём (null — построение не из .rb или переменной нет в тексте)
-  // Последняя строка, где переменной присвоено значение (а не первое упоминание): на чертеже видно именно её.
-  function rbLastAssign(varName: string): { file: string; line: number } | null {
-    const names = [varName];
-    if (/^opt_/.test(varName)) names.push(varName.replace(/^opt_/, "par_"));
-    if (/^par_/.test(varName)) names.push(varName.replace(/^par_/, "opt_"));
-    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(^|[^A-Za-z0-9_])(${names.map(esc).join("|")})\\s*=\\s*(?!=)`);
-    const isAssign = (l: string) => !/^\s*#/.test(l) && re.test(l);
-    const rbText = (current.rb as { text?: string } | undefined)?.text;
-    if (rbText) {
-      const lines = rbText.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) if (isAssign(lines[i])) return leko.rbWhere(current.rb!.segments, i + 1);
-    }
-    const srcLines = current.script.split("\n");
-    for (let i = srcLines.length - 1; i >= 0; i--) if (isAssign(srcLines[i])) { const r = rbWhereOfLine(i, current); if (r) return r; }
-    return null;
-  }
   function rbWhereOfVar(varName: string): { file: string; line: number } | null {
-    const last = rbLastAssign(varName);
-    if (last) return last;
     const direct = rbWhereOfLine(scriptResult.строки[varName]);
     if (direct) return direct;
     // в .rb параметры записаны как par_N (в JS движок переименовал их в opt_N) — ищем по исходному имени
@@ -2405,15 +2341,6 @@ export default function App() {
 
   // --- Ширина окон: левая колонка и правая полоска «Опции» тянутся мышью за границу (запоминается в браузере) ---
   const [leftW, setLeftW] = useState<number>(() => { try { return Number(localStorage.getItem("stroykroy.leftW")) || 420; } catch { return 420; } });
-  // «Код снизу»: панель с настройками и кодом уходит под чертёж — удобно править длинные строки и сразу видеть результат
-  const [codeBelow, setCodeBelow] = useState<boolean>(() => { try { const v = localStorage.getItem("stroykroy.codeBelow"); return v === null ? true : v === "1"; } catch { return true; } });
-  useEffect(() => { try { localStorage.setItem("stroykroy.codeBelow", codeBelow ? "1" : "0"); } catch { /* ok */ } }, [codeBelow]);
-  // Панель кода внизу: её видно/скрыто отдельно от режима
-  const [codeShown, setCodeShown] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.codeShown") !== "0"; } catch { return true; } });
-  useEffect(() => { try { localStorage.setItem("stroykroy.codeShown", codeShown ? "1" : "0"); } catch { /* ok */ } }, [codeShown]);
-  // Высота нижней панели кода: тянется за верхнюю границу
-  const [codeH, setCodeH] = useState<number>(() => { try { return Math.max(160, Number(localStorage.getItem("stroykroy.codeH")) || 380); } catch { return 380; } });
-  useEffect(() => { try { localStorage.setItem("stroykroy.codeH", String(codeH)); } catch { /* ok */ } }, [codeH]);
   // «Только чертёж»: прячет левую колонку и правую полоску, остаётся чертёж с панелью над ним (запоминается в браузере)
   const [onlyDrawing, setOnlyDrawing] = useState<boolean>(() => { try { return localStorage.getItem("stroykroy.onlyDrawing") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("stroykroy.onlyDrawing", onlyDrawing ? "1" : "0"); } catch { /* ok */ } }, [onlyDrawing]);
@@ -2466,120 +2393,8 @@ export default function App() {
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   }
 
-  // Редактор кода: слева или отдельной панелью снизу (переключатель «Код снизу»)
-  const renderEditor = () => (
-    <>
-                  <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "#5a6b62" }}>Вид:</span>
-                    {rbSet.length > 0 && <button onClick={() => setEditorView("rb")} style={{ fontWeight: editorView === "rb" ? "bold" : "normal" }}>Файл Ruby</button>}
-                    <button onClick={() => setEditorView("steps")} style={{ fontWeight: editorView === "steps" ? "bold" : "normal" }}>Шаги</button>
-                    <button onClick={() => setEditorView("code")} style={{ fontWeight: editorView === "code" ? "bold" : "normal" }}>Код (JS)</button>
-                  </div>
-                  {editorView === "steps" || editorView === "rb" ? (
-                    null
-                  ) : (
-                    <p style={{ fontSize: 11.5, color: "#5a6b62" }}>
-                      Пишете как в ваших <code>.rb</code>/<code>.ALG</code>-файлах, но на JS-синтаксисе
-                      (<code>const имя = ...;</code> вместо <code>имя:=...;</code>, обычные <code>if/else</code> вместо{" "}
-                      <code>если/то/иначе</code>). Каждая переменная верхнего уровня становится видимой на чертеже
-                      автоматически. Мерки — <code>M.rz7</code>, <code>M.rz13</code> и т.д.
-                    </p>
-                  )}
-                  {scriptWarnings.length > 0 && (
-                    <div style={{ marginBottom: 8, background: "#fdecea", border: "1px solid #c0392b", borderRadius: 4, padding: "7px 9px" }}>
-                      <div style={{ fontSize: 11.5, fontWeight: "bold", color: "#c0392b", marginBottom: 4 }}>
-                        ⚠ Отмеченные в коде проблемные места ({scriptWarnings.length}):
-                      </div>
-                      {scriptWarnings.map((w, i) => (
-                        <div key={i} style={{ fontSize: 11, color: "#8a2a1f", fontFamily: "monospace", lineHeight: 1.5 }}>{w}</div>
-                      ))}
-                    </div>
-                  )}
-                  {editorView === "rb" && rbSet.length > 1 && (
-                    <div data-rb-tabs style={{ display: "flex", gap: 4, flexWrap: "wrap", margin: "0 0 6px" }}>
-                      {rbSet.map((c) => {
-                        const on = c.id === rbC.id;
-                        const role = c.id === current.id ? "Основа" : chain.elements.find((e) => e.c.id === c.id)?.role ?? "Элемент";
-                        return <button key={c.id} onClick={() => setRbId(c.id)} style={{ fontSize: 12, fontWeight: on ? "bold" : "normal", background: on ? "#e3f1e8" : undefined, border: "1px solid " + (on ? "#2f6f4f" : "#c7d6cd"), borderRadius: 4 }}>{role}: {codeOf(c)}</button>;
-                      })}
-                    </div>
-                  )}
-                  {editorView === "rb" && rbC.rb && rbC.source && (
-                    <RbView key={rbC.id} source={rbC.source} segments={rbC.rb.segments} openLine={openRbLine} onEdit={applyRbEdit} focus={rbC.id === (rbId ?? rbC.id) ? rbFocus : null} />
-                  )}
-                  {editorView === "steps" && (
-                    <StepsEditor
-                      script={script} setScript={setScript} highlightedVar={highlightedVar} setHighlightedVar={setHighlightedVar}
-                      varNames={Object.keys(scriptResult.переменные)} descriptions={OP_DESCRIPTIONS} rootRef={stepsRootRef}
-                    />
-                  )}
-                  {editorView === "code" && (
-                    <>
-                  <style>{`
-                    .leko-script-editor::selection { background: #ffd966; color: #1f2d28; }
-                  `}</style>
-                  <div
-                    ref={mirrorRef}
-                    aria-hidden="true"
-                    style={{
-                      position: "absolute", top: -99999, left: -99999, visibility: "hidden",
-                      whiteSpace: "pre-wrap", wordWrap: "break-word", overflowWrap: "break-word",
-                      fontFamily: "monospace", fontSize: 12.5, lineHeight: 1.5,
-                      padding: 8, boxSizing: "border-box", border: "1px solid transparent",
-                    }}
-                  />
-                  <textarea
-                    ref={textareaRef}
-                    className="leko-script-editor"
-                    value={script}
-                    onChange={(e) => setScript(e.target.value)}
-                    onClick={handleTextareaCursor}
-                    onKeyUp={handleTextareaCursor}
-                    onSelect={handleTextareaCursor}
-                    spellCheck={false}
-                    style={{
-                      width: "100%", minHeight: 480, fontFamily: "monospace", fontSize: 12.5,
-                      border: scriptResult.ошибка ? "1px solid #c0392b" : "1px solid #c7d6cd",
-                      borderRadius: 4, padding: 8, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box",
-                    }}
-                  />
-                    </>
-                  )}
-                  {scriptResult.ошибка && (
-                    <div style={{ marginTop: 8, background: "#f7ecdd", borderLeft: "3px solid #8a5a2a", padding: "7px 9px", fontSize: 12 }}>
-                      ⚠ {scriptResult.ошибка.message}
-                    </div>
-                  )}
-                  
-                  {editorView === "code" && (
-                  <details open style={{ marginTop: 10 }}>
-                    <summary style={{ fontSize: 11.5, cursor: "pointer", color: "#2f6f4f" }}>Доступные операторы</summary>
-                    <p style={{ fontSize: 10.5, color: "#5a6b62", margin: "4px 0 6px" }}>
-                      Клик — вставить заготовку строкой ниже того места, где стоит курсор (она выделится — сразу правьте значения). Наведите — подсказка, что оператор делает.
-                    </p>
-                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
-                      {OPERATOR_DOCS.map((op) => (
-                        <li key={op.name}>
-                          <button
-                            onClick={() => insertOperator(op)}
-                            title={op.description}
-                            style={{
-                              fontFamily: "monospace", fontSize: 11.5, padding: "2px 7px",
-                              background: "#eef3f0", border: "1px solid #c7d6cd", borderRadius: 3, cursor: "pointer",
-                            }}
-                          >
-                            {op.name}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                  )}
-    </>
-  );
-
   return (
-    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, gridTemplateRows: !onlyDrawing && codeBelow && codeShown ? `minmax(0, 1fr) ${codeH}px` : undefined, height: "100vh", fontFamily: "sans-serif" }}>
+    <div style={{ display: "grid", gridTemplateColumns: onlyDrawing ? "minmax(0, 1fr)" : `${leftW}px 6px minmax(0, 1fr)`, height: "100vh", fontFamily: "sans-serif" }}>
       {modalText && (
         <div data-modal style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div role="dialog" style={{ background: "#fff", borderRadius: 8, padding: 20, maxWidth: 520, boxShadow: "0 8px 30px rgba(0,0,0,.3)" }}>
@@ -2628,7 +2443,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, minHeight: 0, height: !onlyDrawing && codeBelow && codeShown ? "100%" : undefined }}>
+      <div style={{ padding: 16, overflowY: "auto", minWidth: 0, display: onlyDrawing ? "none" : undefined }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
           <button onClick={() => setTab("script")} style={{ fontWeight: tab === "script" ? "bold" : "normal" }}>
             Скрипт
@@ -2638,6 +2453,9 @@ export default function App() {
           </button>
           <button data-tab="knitting" onClick={() => setTab("knitting")} style={{ fontWeight: tab === "knitting" ? "bold" : "normal" }} title="Плотность, петли и ряды по текущей выкройке; дальше — технология убавок и AYAB">
             Вязание
+          </button>
+          <button data-tab="grading" onClick={() => setTab("grading")} style={{ fontWeight: tab === "grading" ? "bold" : "normal" }} title="Градация по приращению: загрузить несколько комплектов лекал, совместить и получить новые размеры">
+            Градация по приращению
           </button>
           <button data-tab="catalog" onClick={() => setTab("catalog")} style={{ fontWeight: tab === "catalog" ? "bold" : "normal" }} title="Как каталог выглядит на сайте: раздел → категория → модель → дополнения">
             Каталог
@@ -2649,6 +2467,8 @@ export default function App() {
 
         {storeReady && tab !== "knitting" && <FolderWatch onFile={applyWatchedAlg} onCatalog={applyCatalogText} repoFiles={constructions.filter((c) => c.script).map((c) => c.repoFile).filter((f): f is string => !!f)} onPrune={pruneMissing} onModelsFile={() => void reloadModelsFile()} />}
         <input ref={algInputRef} type="file" accept=".alg,.ALG" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; const m = importModeRef.current; importModeRef.current = undefined; if (f) void importAlg(f, m); e.target.value = ""; }} />
+        <GradingByIncrement active={tab === "grading"} />
+
         {tab === "catalog" && (
           <>
             <Catalog list={constructions} craft={catalogCraft} onCraft={setCatalogCraft} onOpen={openFromCatalog} onImport={(m) => { importModeRef.current = m; algInputRef.current?.click(); }} />
@@ -2897,15 +2717,10 @@ export default function App() {
               const mk = (k: string) => (userView ? undefined : { checked: isMarked(k), onToggle: () => toggleMark(k) });
               // у типовой фигуры детей/мужчин (ГОСТ) в списке все её признаки, а не только женский набор ЕМКО
               // рост и обхват груди — первые строки списка, как на сайте; сверху остаётся только выбор типового размера
-              const otherKeys: string[] = Array.from(new Set<string>([
-                ...(MEASUREMENT_ORDER as string[]),
-                ...(stdFig ? Object.keys(stdFig.measurements) : []),
-                ...(figure ? Object.keys(figure.measurements) : []),
-                ...Object.keys(M as unknown as Record<string, number>),
-              ])).filter((k) => k !== "rz1" && k !== "rz16");
-              otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
-              // показываем только признаки, которые есть в ОСТ/ЕМКО (имена есть) — без «самодельных» номеров
-              const measureKeys: string[] = ["rz1", "rz16", ...otherKeys].filter((k) => (MEASUREMENT_INFO as Record<string, unknown>)[k] !== undefined || ostName(k) !== undefined);
+              const otherKeys: string[] = (stdFig ? Object.keys(stdFig.measurements) : (MEASUREMENT_ORDER as string[]))
+                .filter((k) => k !== "rz1" && k !== "rz16");
+              if (stdFig) otherKeys.sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+              const measureKeys: string[] = ["rz1", "rz16", ...otherKeys];
               const measures = measureKeys.filter((k) => !userView || isMarked(k as never));
               const groups = USER_EASE_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => !userView || isMarked(k)) })).filter((g) => g.keys.length > 0);
               if (userView && measures.length === 0 && groups.length === 0) {
@@ -2933,7 +2748,7 @@ export default function App() {
                     const val = isH && mv === undefined ? body.height : isB && mv === undefined ? body.bust : mv;
                     // подписи как на сайте: просто «Рост» и «Обхват груди»
                     const label = k === "rz1" ? "Рост" : k === "rz16" ? "Обхват груди"
-                      : ((MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? ostName(k) ?? kidMeasurementName(k) ?? k);
+                      : ((MEASUREMENT_INFO as Record<string, { name: string }>)[k]?.name ?? kidMeasurementName(k) ?? k);
                     const setVal = (v: number) => {
                       if (isH) setBody((b) => ({ ...b, height: v }));
                       if (isB) setBody((b) => ({ ...b, bust: v }));
@@ -3165,7 +2980,7 @@ export default function App() {
 
             {curKind === "base" && (
               <details data-panel="catalog-meta" style={{ marginBottom: 8, border: "1px solid #c7d6cd", borderRadius: 4, padding: "4px 8px", background: "#f9fbfa" }}>
-                <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>Куда в каталог (по умолчанию для моделей){current.category ? `: ${MODES.find((m) => m.id === modeOf(current))!.title} › ${current.section ?? SECTIONS[0]} › ${current.category}` : " (не указано)"}</summary>
+                <summary style={{ fontSize: 12, cursor: "pointer", fontWeight: "bold" }}>В каталоге{current.category ? `: ${MODES.find((m) => m.id === modeOf(current))!.title} › ${current.section ?? SECTIONS[0]} › ${current.category}` : " (не указано)"}</summary>
                 <div style={{ display: "grid", gap: 6, marginTop: 6, fontSize: 11.5 }}>
                   {catalogLocked && <div data-note="catalog-locked" style={{ background: "#eef5f0", border: "1px solid #c7d6cd", borderRadius: 4, padding: "3px 6px", color: "#3d5a49" }}>Эти настройки заданы в файле каталог.txt — здесь только просмотр. Менять их нужно там. Фото, видимые опции и схему связей можно менять здесь.</div>}
                   <label>Каталог
@@ -3188,6 +3003,48 @@ export default function App() {
                     <input data-meta="category" disabled={catalogLocked} list="cat-hints" value={current.category ?? ""} placeholder="например, Свитшоты" onChange={(e) => patchCurrent({ category: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12 }} />
                     <datalist id="cat-hints">{CATEGORY_HINTS.map((x) => <option key={x} value={x} />)}</datalist>
                   </label>
+                  <details data-panel="shop-meta" style={{ borderTop: "1px solid #dfe8e2", paddingTop: 4 }} open={!!current.shop?.forSale}>
+                    <summary style={{ cursor: "pointer", fontWeight: "bold" }}>В магазине{current.shop?.forSale ? ": выставлено" : " (не выставлено)"}</summary>
+                    <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+                      <label style={{ display: "block" }}>
+                        <input type="checkbox" data-shop="forSale" disabled={catalogLocked} checked={!!current.shop?.forSale} onChange={(e) => patchShop({ forSale: e.target.checked })} /> Выставить лекала в магазин
+                      </label>
+                      <label>Название на сайте
+                        <input data-shop="title" disabled={catalogLocked} value={current.shop?.title ?? ""} placeholder={current.name} onChange={(e) => patchShop({ title: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12 }} />
+                      </label>
+                      <label>Цена, ₽
+                        <input data-shop="price" disabled={catalogLocked} type="number" min={0} step={10} value={current.shop?.price ?? ""} onChange={(e) => patchShop({ price: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) })} style={{ width: 110, fontSize: 12 }} />
+                      </label>
+                      <label>Описание
+                        <textarea data-shop="description" disabled={catalogLocked} rows={4} value={current.shop?.description ?? ""} placeholder="Что за лекала, для каких тканей, что в комплекте" onChange={(e) => patchShop({ description: e.target.value })} style={{ width: "100%", boxSizing: "border-box", fontSize: 12, fontFamily: "inherit" }} />
+                      </label>
+                      <div>
+                        <div style={{ color: "#5a6b62" }}>Фото (до {SHOP_MAX_PHOTOS}; первое — главное)</div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                          {(current.shop?.photos ?? []).map((ph, i) => (
+                            <div key={i} data-shop-photo={i} style={{ position: "relative", width: 72 }}>
+                              <img src={ph} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 4, border: "1px solid #c7d6cd", display: "block" }} />
+                              <div style={{ fontSize: 10, color: "#5a6b62", textAlign: "center" }}>{dataUrlKb(ph)} КБ</div>
+                              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                <button data-shop-photo-first={i} disabled={i === 0} title="Сделать главным" style={{ fontSize: 10, padding: "0 4px" }}
+                                  onClick={() => { const a = [...(current.shop?.photos ?? [])]; const [x] = a.splice(i, 1); a.unshift(x); patchShop({ photos: a }); }}>★</button>
+                                <button data-shop-photo-del={i} title="Убрать фото" style={{ fontSize: 10, padding: "0 4px" }}
+                                  onClick={() => patchShop({ photos: (current.shop?.photos ?? []).filter((_, j) => j !== i) })}>✕</button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        {(current.shop?.photos?.length ?? 0) < SHOP_MAX_PHOTOS && (
+                          <label style={{ display: "inline-block", marginTop: 4 }}>
+                            <span style={{ fontSize: 12, padding: "3px 8px", border: "1px solid #c7d6cd", borderRadius: 4, background: "#f4f7f5", cursor: "pointer" }}>＋ Добавить фото</span>
+                            <input data-shop="photo-input" type="file" accept="image/*" multiple style={{ display: "none" }}
+                              onChange={(e) => { void addShopPhotos(e.target.files); e.target.value = ""; }} />
+                          </label>
+                        )}
+                        <div style={{ color: "#5a6b62", marginTop: 3 }}>Фото уменьшаются до 800 пикселей и сжимаются, чтобы не раздувать память браузера и файл каталога.</div>
+                      </div>
+                    </div>
+                  </details>
                   {(() => {
                     const names = Array.from(new Map(optionGroups.flatMap((g) => g.inputs).map((i) => [i.name, i.title ?? i.name] as const)).entries());
                     if (names.length === 0) return null;
@@ -3212,108 +3069,6 @@ export default function App() {
                       <div style={{ color: "#5a6b62", marginTop: 3 }}>Какие элементы (манжета, карманы, пояс) подключаются при выборе опций — настраивается отдельно, пользователь этого не видит.</div>
                     </div>
                   )}
-                  {modeOf(current) === "constructor" && (() => {
-                    const opts = optionGroups.flatMap((g) => g.inputs.filter((x) => x.option).map((x) => ({ name: x.name, title: x.title ?? x.name, values: x.values })));
-                    const parentName = "opt_5", childName = depChild;
-                    const p = opts.find((o) => o.name === parentName), c = opts.find((o) => o.name === childName);
-                    if (!p || !c) return null;
-                    const asStr = (v: unknown) => String(Array.isArray(v) ? v[0] : v);
-                    const pvals = Array.from(new Set((p.values ?? []).map(asStr)));
-                    const cvals = depChild === "facing_t" ? Array.from(new Set(["1", "2", "3", "4", "5", "0", ...((c.values ?? []).map(asStr))])) : Array.from(new Set((c.values ?? []).map(asStr)));
-                    const deps = current.deps ?? {};
-                    const allowed = (pv: string): string[] => deps[parentName]?.[pv]?.[childName] ?? [];
-                    const setAllowed = (pv: string, cv: string, on: boolean) => {
-                      const cur = allowed(pv);
-                      const nextVals = on ? Array.from(new Set([...cur, cv])) : cur.filter((x) => x !== cv);
-                      const next = { ...deps, [parentName]: { ...(deps[parentName] ?? {}), [pv]: { ...((deps[parentName] ?? {})[pv] ?? {}), [childName]: nextVals } } };
-                      patchCurrent({ deps: next });
-                    };
-                    const ALLOWED_P6: Record<string, string[]> = {
-                      "101": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
-                      "102": ["102","118","408","409"],
-                      "103": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
-                      "104": ["103","118","322","323","324","325","326","327","328","408","409"],
-                      "105": ["118","322","323","324","325","326","327","328","408","409"],
-                      "106": ["118","322","323","324","325","326","327","328","408"],
-                      "107": ["118","322","323","324","325","326","327","328"],
-                      "108": ["101","102","103","118","322","323","324","325","326","327","328","408","409"],
-                      "222": ["101","102","103","118","323","324","325","326","327","328"],
-                      "223": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "224": ["103","118","322","323","324","325","326","327","328"],
-                      "225": ["118","322","323","324","325","326","327","328"],
-                      "226": ["118","322","323","324","325","326","327","328"],
-                      "227": ["118","322","323","324","325","326","327","328"],
-                      "228": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "322": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "323": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "324": ["103","118","322","323","324","325","326","327","328"],
-                      "325": ["118","322","323","324","325","326","327","328"],
-                      "326": ["118","322","323","324","325","326","327","328"],
-                      "327": ["118","322","323","324","325","326","327","328"],
-                      "328": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "330": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "331": ["101","102","103","118","322","323","324","325","326","327","328"],
-                      "401": ["118","323","324","325","326","327","328","401","402","403","408","409"],
-                      "402": ["118","323","324","325","326","327","328","401","402","403","408","409"],
-                      "403": ["118","323","324","325","326","327","328","401","402","403","408","409"],
-                      "404": ["118","323","324","325","326","327","328","401","402","403","408","409"],
-                      "502": ["322","323","324","325","326","327","328","502"],
-                      "601": ["118","322","323","324","325","326","327","328","408"],
-                    };
-                    const def = (v: string): string[] | null => {
-                      if (depChild === "opt_6") return ALLOWED_P6[v] ?? null;
-                      const n = Number(v);
-                      if (n === 101) return ["1", "2", "3", "4", "5"];
-                      if (n >= 102 && n <= 106) return ["1", "2", "3", "4"];
-                      if (n === 107 || n === 108) return ["1", "2", "3"];
-                      if ((n >= 222 && n <= 226) || n === 228) return ["2", "3", "4"];
-                      if (n === 227) return ["2", "3"];
-                      if (n >= 322 && n <= 328) return ["2", "3"];
-                      if (n >= 401 && n < 500) return ["2", "3"];
-                      if (n === 502) return ["1", "2", "3"];
-                      return null;
-                    };
-                    const fill = () => {
-                      const pd = { ...(deps[parentName] ?? {}) };
-                      for (const pv of pvals) { const d = def(pv); if (d) pd[pv] = { ...(pd[pv] ?? {}), [childName]: d }; }
-                      const next: Record<string, unknown> = { ...deps, [parentName]: pd };
-                      if (depChild === "opt_6") {
-                        // стойка (facing_t = 5) сочетается только с opt_6 = 101
-                        next.facing_t = { ...((deps as unknown as Record<string, unknown>).facing_t ?? {}), "5": { opt_6: ["101"] } };
-                      }
-                      patchCurrent({ deps: next as typeof deps });
-                    };
-                    return (
-                      <details data-panel="option-deps" open style={{ borderTop: "1px solid #dfe8e2", paddingTop: 6 }}>
-                        <summary style={{ cursor: "pointer", fontWeight: "bold" }}>🔗 Связи опций: {p.title} → {depChild === "opt_6" ? "Линия горловины спинки" : "Обработка горловины"}</summary>
-                        <div style={{ display: "flex", gap: 6, margin: "4px 0" }}>
-                          <button data-dep-child="facing_t" onClick={() => setDepChild("facing_t")} style={{ fontSize: 11, fontWeight: depChild === "facing_t" ? "bold" : "normal" }}>Обработка горловины</button>
-                          <button data-dep-child="opt_6" onClick={() => setDepChild("opt_6")} style={{ fontSize: 11, fontWeight: depChild === "opt_6" ? "bold" : "normal" }}>Линия горловины спинки</button>
-                        </div>
-                        <div style={{ color: "#5a6b62", margin: "4px 0" }}>
-                          {depChild === "opt_6" ? "Какие линии горловины спинки допустимы при выбранной линии переда (исключения par_6 уже учтены)." : "Какие обработки (1–5) допустимы для каждой горловины. 0 — не отмечать: на сайт не пойдёт."}
-                        </div>
-                        <button onClick={fill} style={{ fontSize: 11.5 }}>Заполнить по матрице</button>
-                        <div style={{ maxHeight: 300, overflow: "auto", marginTop: 4 }}>
-                          <table data-deps-table style={{ borderCollapse: "collapse", fontSize: 11 }}>
-                            <thead><tr><th style={{ padding: "2px 6px", textAlign: "left" }}>{p.name}</th>{cvals.map((cv) => <th key={cv} style={{ padding: "2px 6px" }}>{cv}</th>)}</tr></thead>
-                            <tbody>
-                              {pvals.map((pv) => (
-                                <tr key={pv}>
-                                  <td style={{ padding: "2px 6px", fontWeight: "bold" }}>{pv}</td>
-                                  {cvals.map((cv) => (
-                                    <td key={cv} style={{ padding: "2px 6px", textAlign: "center" }}>
-                                      <input type="checkbox" data-dep={pv + ":" + cv} checked={allowed(pv).includes(cv)} onChange={(e) => setAllowed(pv, cv, e.target.checked)} />
-                                    </td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </details>
-                    );
-                  })()}
                   {modeOf(current) === "constructor" && ELEMENT_ROLES.map((r) => {
                     const all = constructions.filter((c) => c.kind === r.kind);
                     if (all.length === 0) return null;
@@ -3337,13 +3092,118 @@ export default function App() {
                 </div>
               </details>
             )}
-            {!codeBelow && renderEditor()}
+            <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
+              <span style={{ fontSize: 11, color: "#5a6b62" }}>Вид:</span>
+              {rbSet.length > 0 && <button onClick={() => setEditorView("rb")} style={{ fontWeight: editorView === "rb" ? "bold" : "normal" }}>Файл Ruby</button>}
+              <button onClick={() => setEditorView("steps")} style={{ fontWeight: editorView === "steps" ? "bold" : "normal" }}>Шаги</button>
+              <button onClick={() => setEditorView("code")} style={{ fontWeight: editorView === "code" ? "bold" : "normal" }}>Код (JS)</button>
+            </div>
+            {editorView === "steps" || editorView === "rb" ? (
+              null
+            ) : (
+              <p style={{ fontSize: 11.5, color: "#5a6b62" }}>
+                Пишете как в ваших <code>.rb</code>/<code>.ALG</code>-файлах, но на JS-синтаксисе
+                (<code>const имя = ...;</code> вместо <code>имя:=...;</code>, обычные <code>if/else</code> вместо{" "}
+                <code>если/то/иначе</code>). Каждая переменная верхнего уровня становится видимой на чертеже
+                автоматически. Мерки — <code>M.rz7</code>, <code>M.rz13</code> и т.д.
+              </p>
+            )}
+            {scriptWarnings.length > 0 && (
+              <div style={{ marginBottom: 8, background: "#fdecea", border: "1px solid #c0392b", borderRadius: 4, padding: "7px 9px" }}>
+                <div style={{ fontSize: 11.5, fontWeight: "bold", color: "#c0392b", marginBottom: 4 }}>
+                  ⚠ Отмеченные в коде проблемные места ({scriptWarnings.length}):
+                </div>
+                {scriptWarnings.map((w, i) => (
+                  <div key={i} style={{ fontSize: 11, color: "#8a2a1f", fontFamily: "monospace", lineHeight: 1.5 }}>{w}</div>
+                ))}
+              </div>
+            )}
+            {editorView === "rb" && rbSet.length > 1 && (
+              <div data-rb-tabs style={{ display: "flex", gap: 4, flexWrap: "wrap", margin: "0 0 6px" }}>
+                {rbSet.map((c) => {
+                  const on = c.id === rbC.id;
+                  const role = c.id === current.id ? "Основа" : chain.elements.find((e) => e.c.id === c.id)?.role ?? "Элемент";
+                  return <button key={c.id} onClick={() => setRbId(c.id)} style={{ fontSize: 12, fontWeight: on ? "bold" : "normal", background: on ? "#e3f1e8" : undefined, border: "1px solid " + (on ? "#2f6f4f" : "#c7d6cd"), borderRadius: 4 }}>{role}: {codeOf(c)}</button>;
+                })}
+              </div>
+            )}
+            {editorView === "rb" && rbC.rb && rbC.source && (
+              <RbView key={rbC.id} source={rbC.source} segments={rbC.rb.segments} openLine={openRbLine} onEdit={applyRbEdit} focus={rbC.id === (rbId ?? rbC.id) ? rbFocus : null} />
+            )}
+            {editorView === "steps" && (
+              <StepsEditor
+                script={script} setScript={setScript} highlightedVar={highlightedVar} setHighlightedVar={setHighlightedVar}
+                varNames={Object.keys(scriptResult.переменные)} descriptions={OP_DESCRIPTIONS} rootRef={stepsRootRef}
+              />
+            )}
+            {editorView === "code" && (
+              <>
+            <style>{`
+              .leko-script-editor::selection { background: #ffd966; color: #1f2d28; }
+            `}</style>
+            <div
+              ref={mirrorRef}
+              aria-hidden="true"
+              style={{
+                position: "absolute", top: -99999, left: -99999, visibility: "hidden",
+                whiteSpace: "pre-wrap", wordWrap: "break-word", overflowWrap: "break-word",
+                fontFamily: "monospace", fontSize: 12.5, lineHeight: 1.5,
+                padding: 8, boxSizing: "border-box", border: "1px solid transparent",
+              }}
+            />
+            <textarea
+              ref={textareaRef}
+              className="leko-script-editor"
+              value={script}
+              onChange={(e) => setScript(e.target.value)}
+              onClick={handleTextareaCursor}
+              onKeyUp={handleTextareaCursor}
+              onSelect={handleTextareaCursor}
+              spellCheck={false}
+              style={{
+                width: "100%", minHeight: 480, fontFamily: "monospace", fontSize: 12.5,
+                border: scriptResult.ошибка ? "1px solid #c0392b" : "1px solid #c7d6cd",
+                borderRadius: 4, padding: 8, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box",
+              }}
+            />
+              </>
+            )}
+            {scriptResult.ошибка && (
+              <div style={{ marginTop: 8, background: "#f7ecdd", borderLeft: "3px solid #8a5a2a", padding: "7px 9px", fontSize: 12 }}>
+                ⚠ {scriptResult.ошибка.message}
+              </div>
+            )}
+            
+            {editorView === "code" && (
+            <details open style={{ marginTop: 10 }}>
+              <summary style={{ fontSize: 11.5, cursor: "pointer", color: "#2f6f4f" }}>Доступные операторы</summary>
+              <p style={{ fontSize: 10.5, color: "#5a6b62", margin: "4px 0 6px" }}>
+                Клик — вставить заготовку строкой ниже того места, где стоит курсор (она выделится — сразу правьте значения). Наведите — подсказка, что оператор делает.
+              </p>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
+                {OPERATOR_DOCS.map((op) => (
+                  <li key={op.name}>
+                    <button
+                      onClick={() => insertOperator(op)}
+                      title={op.description}
+                      style={{
+                        fontFamily: "monospace", fontSize: 11.5, padding: "2px 7px",
+                        background: "#eef3f0", border: "1px solid #c7d6cd", borderRadius: 3, cursor: "pointer",
+                      }}
+                    >
+                      {op.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+            )}
           </>
         )}
       </div>
       <div data-resize="left" onMouseDown={(e) => dragWidth(e, leftW, 1, 280, 900, setLeftW)} onDoubleClick={() => setLeftW(420)} title="Тяните, чтобы изменить ширину (двойной клик — вернуть)"
-        style={{ cursor: "col-resize", background: "#c7d6cd", borderLeft: "1px solid #b3c5ba", borderRight: "1px solid #b3c5ba", display: onlyDrawing ? "none" : undefined, gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "2" : undefined }} />
-      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: !onlyDrawing && codeBelow && codeShown ? "100%" : "100vh", gridRow: !onlyDrawing && codeBelow && codeShown ? "1" : undefined, gridColumn: !onlyDrawing && codeBelow && codeShown ? "3" : undefined }}>
+        style={{ cursor: "col-resize", background: "#c7d6cd", borderLeft: "1px solid #b3c5ba", borderRight: "1px solid #b3c5ba", display: onlyDrawing ? "none" : undefined }} />
+      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: "100vh" }}>
         {/* Панель над чертежом: три строки ФИКСИРОВАННОЙ высоты (инструменты, скачивание, подсказка), полос прокрутки нет —
             иначе при "взятии" детали панель меняла высоту и чертёж прыгал под курсором. */}
         <style>{`.sv-row{scrollbar-width:none;-ms-overflow-style:none}.sv-row::-webkit-scrollbar{display:none}`}</style>
@@ -3387,7 +3247,6 @@ export default function App() {
             <button data-vars-toggle onClick={() => setVarsOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: varsOpen ? "bold" : "normal" }} title="Значения переменных: всё, что считает построение; клик по строке откроет код с расчётом">📋 Переменные</button>
             {hasPieces && <button data-print-toggle onClick={() => setPrintOpen((v) => !v)} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: printOpen ? "bold" : "normal" }} title="Печать и скачивание: PDF, DXF, PLT, размеры рулона">🖨 Печать ▾</button>}
             <button data-only-drawing onClick={() => { setOnlyDrawing((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: onlyDrawing ? "bold" : "normal" }} title={onlyDrawing ? "Вернуть левую колонку и правую полоску" : "Спрятать всё, кроме чертежа (удобно при работе в VS Code)"}>{onlyDrawing ? "▤ Показать панели" : "▣ Только чертёж"}</button>
-            <button data-code-below onClick={() => { if (!codeBelow) { setCodeBelow(true); setCodeShown(true); } else setCodeShown((v) => !v); setTimeout(() => fitToWindow(), 80); }} style={{ flex: "none", whiteSpace: "nowrap", fontWeight: codeBelow && codeShown ? "bold" : "normal" }} title={!codeBelow ? "Открыть код под чертежом: длинные строки и результат рядом" : codeShown ? "Скрыть панель кода" : "Показать панель кода"}>{!codeBelow ? "⇲ Код снизу" : codeShown ? "⤓ Спрятать код" : "⤒ Показать код"}</button>
             {current.rb && (
               <select data-code-target value={codeTarget} onChange={(e) => setCodeTarget(e.target.value as "left" | "vscode")} style={{ flex: "none", fontSize: 12 }}
                 title="Куда открывать код по клику на точку чертежа. Ctrl+клик — в другое место">
@@ -3478,7 +3337,6 @@ export default function App() {
         {tip && !rulerOn && <div style={{ position: "fixed", left: tip.x + 14, top: tip.y + 16, zIndex: 70, pointerEvents: "none", background: "rgba(30,45,38,.92)", color: "#fff", fontSize: 12, padding: "3px 7px", borderRadius: 4, whiteSpace: "pre" }}>{tip.text}</div>}
         {varsOpen && (
           <VarsPopup vars={scriptResult.переменные as Record<string, unknown>} lines={scriptResult.строки} rubyOf={rubyOfVar}
-            onSetRange={setEaseRange}
             onPick={(name) => { ctrlRef.current = false; setVarsOpen(false); jumpToVar(name); }} onClose={() => setVarsOpen(false)} />
         )}
         {zoomPick && (() => {
@@ -3625,7 +3483,7 @@ export default function App() {
               ...items.map(({ o, gid }) => { const okey = gid + ":" + o.name; return { o, okey, gid }; }).map(({ o, okey, gid }) => {
               const label = (v: number | [number, string]) => (typeof v === "number" ? String(v) : `${v[0]} — ${v[1]}`);
               const cur = o.values?.find((v) => (typeof v === "number" ? v : v[0]) === o.value);
-              const curText = (cur !== undefined ? (typeof cur === "number" ? String(cur) : cur[1]) : String(o.value)).replace(/,\s*шаг\s*\d+/i, "");
+              const curText = cur !== undefined ? (typeof cur === "number" ? String(cur) : cur[1]) : String(o.value);
               const open = openOpt === okey;
               return (
                 <div key={okey} style={{ marginBottom: 4, border: "1px solid #d5e0d9", borderRadius: 5, background: open ? "#f1f7f3" : "#fafcfb" }}>
@@ -3651,34 +3509,17 @@ export default function App() {
                           </label>
                         );
                       })()}
-                      <div style={{ margin: "2px 0 6px", display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <div style={{ margin: "2px 0 6px" }}>
                         <button data-shown-reset onClick={() => resetShownValues(gid, o.name)}
                           title="Вернуть галочки к умолчанию: у горловин — только 101, у остальных опций — все значения"
                           style={{ fontSize: 10.5, color: "#5a6b62", background: "#fff", border: "1px solid #d5e0d9", borderRadius: 4, padding: "1px 8px", cursor: "pointer" }}>
                           ↺ Сбросить галочки
                         </button>
-                        <button data-show-all onClick={() => setShowAllOpts((p) => ({ ...p, [okey]: !p[okey] }))}
-                          title="Показать/скрыть значения, которых нет в текущем построении (полный набор из .rb). По умолчанию — только отмеченные «покупателю»."
-                          style={{ fontSize: 10.5, color: "#5a6b62", background: "#fff", border: "1px solid #d5e0d9", borderRadius: 4, padding: "1px 8px", cursor: "pointer" }}>
-                          {showAllOpts[okey] ? "Только отмеченные" : "Показать все значения"}
-                        </button>
                       </div>
                       {o.hidden && <div style={{ fontSize: 10.5, color: "#8a6d1f", marginBottom: 4 }}>🔒 служебная опция модели — покупателю не показывается в любом случае</div>}
                       {o.values && (o.name === "opt_5" || o.name === "opt_6" || o.name === "opt_31") ? (
                         <NeckThumbs which={o.name === "opt_5" ? "front" : o.name === "opt_6" ? "back" : "hem"} current={o.value}
-                          vals={(() => {
-                            const allVals = (o.values ?? []).map((v) => (typeof v === "number" ? v : v[0]));
-                            const sv = constructions.find((c) => c.id === gid)?.shownValues?.[o.name];
-                            let shown = sv && sv.length && sv.length < allVals.length ? sv : (o.name === "opt_5" || o.name === "opt_6") ? [101] : allVals;
-                            // Для задней горловины показываем значения, разрешённые связями (но галочки «покупателю» — вручную)
-                            if (o.name === "opt_6" && current.deps?.opt_5?.__proto__ !== undefined) {
-                              const p5 = chain.own.inputs.find((i) => i.name === "opt_5" && i.option);
-                              const allowed = (current.deps as Record<string, Record<string, Record<string, string[]>>>).opt_5?.[String(p5?.value)]?.opt_6;
-                              if (allowed && allowed.length) shown = allowed.map(Number).sort((a, b) => a - b);
-                            }
-                            const visible = showAllOpts[okey] ? allVals : shown;
-                            return Array.from(new Set([...visible, o.value])).sort((a, b) => a - b);
-                          })()}
+                          vals={o.values.map((v) => (typeof v === "number" ? v : v[0]))}
                           labelOf={(n) => { const f = o.values?.find((v) => (typeof v === "number" ? v : v[0]) === n); return f === undefined || typeof f === "number" ? String(n) : f[1]; }}
                           depKey={JSON.stringify([effVals, current, runSettings, M, P])}
                           piecesFor={(n) => {
@@ -3778,37 +3619,9 @@ export default function App() {
           </div>
         )}
       </div>
-      {!onlyDrawing && codeBelow && codeShown && (
-        <div data-code-panel style={{ gridRow: "2", gridColumn: "1 / -1", borderTop: "1px solid #c7d6cd", background: "#fff", minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <div data-resize="code" title="Тяните, чтобы изменить высоту панели кода (двойной клик — сбросить)" onDoubleClick={() => setCodeH(380)}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              const startY = e.clientY, startH = codeH;
-              const move = (ev: MouseEvent) => { const h = Math.min(Math.max(startH - (ev.clientY - startY), 140), Math.max(200, window.innerHeight - 220)); setCodeH(h); };
-              const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); setTimeout(() => fitToWindow(), 60); };
-              document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
-            }}
-            style={{ height: 6, cursor: "row-resize", background: "#c7d6cd", borderBottom: "1px solid #b3c5ba", flexShrink: 0 }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 10px", borderBottom: "1px solid #e3ede7" }}>
-            <b style={{ fontSize: 12 }}>Код</b>
-            <span style={{ fontSize: 11, color: "#5a6b62" }}>{current.repoFile ?? current.name}</span>
-            <button data-hide-code onClick={() => { setCodeShown(false); setTimeout(() => fitToWindow(), 80); }} style={{ marginLeft: "auto", fontSize: 11 }}>Скрыть ▶</button>
-          </div>
-          <div style={{ flex: 1, overflow: "auto", padding: "4px 10px 10px" }}>{renderEditor()}</div>
-        </div>
-      )}
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
 
 
 
