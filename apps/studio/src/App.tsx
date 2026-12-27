@@ -18,15 +18,29 @@ import {
   leko,
   MEASUREMENT_INFO, MEASUREMENT_ORDER, EASE_INFO, USER_EASE_GROUPS, ostName,
   STANDARD_FIGURE_GROUPS, getStandardFigure, findStandardFigure,
-  BOY_FIGURE_GROUPS, getBoyFigure, findBoyFigure,
-  GIRL_FIGURE_GROUPS, getGirlFigure, findGirlFigure, DEFAULT_KID_FIGURE_ID,
-  MEN_FIGURE_GROUPS, getMenFigure, findMenFigure, kidMeasurementName,
+  BOY_FIGURES, BOY_FIGURE_GROUPS, getBoyFigure, findBoyFigure,
+  GIRL_FIGURES, GIRL_FIGURE_GROUPS, getGirlFigure, findGirlFigure, DEFAULT_KID_FIGURE_ID,
+  MEN_FIGURES, MEN_FIGURE_GROUPS, getMenFigure, findMenFigure, kidMeasurementName,
   type Measurements,
   type Eases,
-  applyParamList, type ParamListLine,
+  applyParamList, evalParamExpr, type ParamListLine,
 } from "@stroykroy/pattern-engine";
 import NumberField from "./NumberField.js";
 import { readUserInputs, writeUserInputs } from "./userInputs.js";
+
+/** Ссылка vscode://file/... — путь только прямыми слэшами, иначе VS Code не открывает файл. */
+/** Открыть файл в VS Code через мастерскую: браузер блокирует ссылки vscode://. */
+function openFileInVsCode(dir: string, file: string, line: number): void {
+  const abs = String(dir).replace(/\\/g, "/").replace(/\/+$/, "") + "/" + String(file).replace(/\\/g, "/");
+  fetch(`/__watch/open?path=${encodeURIComponent(abs)}&line=${line}`).catch(() => {
+    window.location.href = "vscode://file/" + encodeURI(abs) + ":" + line;
+  });
+}
+function vscodeUrl(dir: string, file: string, line: number): string {
+  const p = String(dir).replace(/\\/g, "/").replace(/\/+$/, "") + "/" + String(file).replace(/\\/g, "/");
+  return "vscode://file/" + encodeURI(p).replace(/\+/g, "%2B") + ":" + line;
+}
+
 import {
   loadConstructions, loadConstructionsFull, saveConstructions, loadSelectedId, saveSelectedId,
   createConstruction, guessKind, craftOf, ELEMENT_ROLES, SECTIONS, MODES, modeOf, CATEGORY_HINTS, KIND_TITLES, SHOP_MAX_PHOTOS, type SavedConstruction, type ElementKind, type ElementLink, type ShopInfo,
@@ -583,6 +597,15 @@ function lineBounds(text: string, lineIndex: number): [number, number] {
 function lineAtOffset(text: string, offset: number): number {
   return text.slice(0, offset).split("\n").length - 1;
 }
+
+// Типовые фигуры для градации: женщины ОСТ (полнотные группы) + дети и мужчины по ГОСТ.
+// У детей и мужчин обхват груди лежит в chest, у женщин — в bust.
+const GRADING_GROUPS: { key: string; title: string; figures: { gid: string; id: string; height: number; bust: number }[] }[] = [
+  ...STANDARD_FIGURE_GROUPS.map((g) => ({ key: "w" + g.group, title: g.title, figures: g.figures.map((f) => ({ gid: `w:${f.id}`, id: f.id, height: f.height, bust: f.bust })) })),
+  { key: "boys", title: "Мальчики (ГОСТ 17917-86)", figures: BOY_FIGURES.map((f) => ({ gid: `b:${f.id}`, id: f.id, height: f.height, bust: f.chest })) },
+  { key: "girls", title: "Девочки (ГОСТ 17916-86)", figures: GIRL_FIGURES.map((f) => ({ gid: `g:${f.id}`, id: f.id, height: f.height, bust: f.chest })) },
+  { key: "men", title: "Мужчины (ГОСТ 17521-72)", figures: MEN_FIGURES.map((f) => ({ gid: `m:${f.id}`, id: f.id, height: f.height, bust: f.chest })) },
+];
 
 export default function App() {
   const [tab, setTab] = useState<"script" | "measurements" | "catalog" | "models" | "knitting">("script");
@@ -1705,19 +1728,61 @@ export default function App() {
   // --- Градация: несколько типовых фигур сразу, контуры одного изделия разными цветами в общих координатах ---
   const [gradingIds, setGradingIds] = useState<string[]>([]);
   const gradingOn = gradingIds.length > 0; // есть отмеченные размеры — показываем их вместе; «снять все» — обычный чертёж
+  // Прибавки-формулы из «Параметров списком» (ease_имя = выражение): при градации считаем их на фигуру
+  const easeFormulas = useMemo(() => {
+    const out: { name: string; expr: string }[] = [];
+    for (const raw of pasteText.split(/\r?\n/)) {
+      const line = raw.replace(/\s(#|\/\/).*$/, "").trim();
+      const m = /^(ease_[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё]*)\s*:?=\s*(.+)$/.exec(line);
+      if (m) out.push({ name: m[1].toLowerCase(), expr: m[2].replace(/;$/, "").trim() });
+    }
+    return out;
+  }, [pasteText]);
   const gradingSets = useMemo(() => {
     if (!gradingOn) return [];
     const sets: { label: string; color: string; pieces: typeof scriptResult.pieces }[] = [];
-    for (const id of gradingIds) {
-      const f = getStandardFigure(id);
+    // мерка в формуле — значение фигуры (rz_N или рз_N, с подчёркиванием или без)
+    const formulaValue = (expr: string, m: Record<string, number>): number => evalParamExpr(expr, (name) => {
+      const mm = /^(?:rz|рз)_?(\d+)$/i.exec(name);
+      if (!mm) throw new Error("неизвестное имя " + name);
+      const v = m["rz" + mm[1]];
+      if (v === undefined) throw new Error("нет мерки rz" + mm[1]);
+      return v;
+    });
+    // формулы берём только для прибавок этой модели (с диапазоном), остальные строки не трогаем
+    const knownEases = new Set((scriptResult.eases ?? []).filter((e) => e.min !== null && e.max !== null && e.min < e.max).map((e) => e.name.toLowerCase()));
+    const forms = easeFormulas.filter((fm) => knownEases.has(fm.name));
+    for (const gid of gradingIds) {
+      const sep = gid.indexOf(":");
+      const sex = sep >= 0 ? gid.slice(0, sep) : "w";
+      const id = sep >= 0 ? gid.slice(sep + 1) : gid;
+      const f = sex === "b" ? getBoyFigure(id) : sex === "g" ? getGirlFigure(id) : sex === "m" ? getMenFigure(id) : getStandardFigure(id);
       if (!f) continue;
       try {
-        const ch = runChain(constructions, current, { ...f.measurements }, P, effVals, { ...runSettings, girths: "full", height: f.height, bust: f.bust });
+        const bust = "bust" in f ? f.bust : f.chest;
+        const Mf = { ...f.measurements } as unknown as Measurements;
+        const ev: Record<string, number> = { ...(runSettings.easeValues ?? {}) };
+        if (forms.length) {
+          const calc: [string, number][] = [];
+          for (const fm of forms) {
+            try { calc.push([fm.name, formulaValue(fm.expr, f.measurements as Record<string, number>)]); } catch { /* формула не считается — остаётся значение текущей фигуры */ }
+          }
+          if (calc.length) {
+            // диапазоны прибавок — из построения на этой фигуре
+            const probe = runChain(constructions, current, Mf, P, effVals, { ...runSettings, girths: "full", height: f.height, bust });
+            const limits = new Map((probe.own.eases ?? []).map((e) => [e.name.toLowerCase(), e] as const));
+            for (const [name, v] of calc) {
+              const l = limits.get(name);
+              ev[name] = l && l.min !== null && l.max !== null ? Math.min(l.max, Math.max(l.min, v)) : v;
+            }
+          }
+        }
+        const ch = runChain(constructions, current, Mf, P, effVals, { ...runSettings, girths: "full", height: f.height, bust, easeValues: ev });
         sets.push({ label: f.id, color: leko.GRADING_COLORS[sets.length % leko.GRADING_COLORS.length], pieces: ch.pieces });
       } catch { /* размер не построился — пропускаем */ }
     }
     return sets;
-  }, [gradingOn, gradingIds, constructions, current, P, effVals, runSettings]);
+  }, [gradingOn, gradingIds, constructions, current, P, effVals, runSettings, easeFormulas, scriptResult]);
   const gradingBase = useMemo(() => leko.autoFitScale({}, { pieces: gradingSets.flatMap((x) => x.pieces) }), [gradingSets]);
   const gradingSvg = useMemo(
     () => (gradingSets.length ? leko.renderGradingSvg(gradingSets, { scale: gradingBase * zoom, showAllowance: allowanceOn, margin: 0 }) : ""),
@@ -1850,7 +1915,7 @@ export default function App() {
   function openRbLine(file: string, line: number) {
     const rb = rbC.rb; if (!rb) return;
     const dir = rb.dir.replace(/\\/g, "/").replace(/\/$/, "");
-    window.location.href = `vscode://file/${encodeURI(dir + "/" + file).replace(/\+/g, "%2B")}:${line}`;
+    openFileInVsCode(dir, file, line);
   }
   const stepsRootRef = useRef<HTMLDivElement>(null);
   const caretRef = useRef<number | null>(null);            // где стоит курсор в тексте кода — сюда вставляются заготовки
@@ -2061,7 +2126,7 @@ export default function App() {
     const where = i >= 0 ? leko.rbWhere(rb.segments, rb.lineMap[i]) : null;
     if (!where) return false;
     const dir = rb.dir.replace(/\\/g, "/").replace(/\/$/, "");
-    window.location.href = `vscode://file/${encodeURI(dir + "/" + where.file).replace(/\+/g, "%2B")}:${where.line}`;
+    openFileInVsCode(dir, where.file, where.line);
     showNotice(`VS Code: ${where.file}, строка ${where.line}`);
     return true;
   }
@@ -2074,7 +2139,7 @@ export default function App() {
     const w = i >= 0 ? leko.rbWhere(rb.segments, rb.lineMap[i]) : null;
     if (!w) return null;
     const dir = rb.dir.replace(/\\/g, "/").replace(/\/$/, "");
-    return { file: w.file, line: w.line, url: `vscode://file/${encodeURI(dir + "/" + w.file).replace(/\+/g, "%2B")}:${w.line}` };
+    return { file: w.file, line: w.line, url: vscodeUrl(dir, w.file, w.line) };
   }
   const ctrlRef = useRef(false);
   // клик по детали: открыть место, где она записана (ЗАПИСАТЬ)
@@ -2098,7 +2163,7 @@ export default function App() {
     if (line === undefined || line < 0) return;
     if (current.rb && ctrlRef.current) {
       const w = rbWhereOfLine(line); const rb = current.rb;
-      if (w) { window.location.href = `vscode://file/${encodeURI(rb.dir.replace(/\\/g, "/").replace(/\/$/, "") + "/" + w.file).replace(/\+/g, "%2B")}:${w.line}`; showNotice(`VS Code: ${w.file}, строка ${w.line}`); }
+      if (w) { openFileInVsCode(rb.dir, w.file, w.line); showNotice(`VS Code: ${w.file}, строка ${w.line}`); }
       return;
     }
     if (current.rb) {
@@ -2120,7 +2185,7 @@ export default function App() {
       if (e && ec?.rb) {
         const w = rbWhereOfLine(e.result.строки[name], ec);
         if (w) {
-          if (ctrlRef.current) { window.location.href = `vscode://file/${encodeURI(ec.rb.dir.replace(/\\/g, "/").replace(/\/$/, "") + "/" + w.file).replace(/\+/g, "%2B")}:${w.line}`; return; }
+          if (ctrlRef.current) { openFileInVsCode(ec.rb.dir, w.file, w.line); return; }
           setRbId(elId); setTab("script"); setEditorView("rb"); setRbFocus({ ...w, tick: Date.now() }); return;
         }
       }
@@ -2766,19 +2831,21 @@ export default function App() {
                 <div style={{ fontSize: 10.5, color: "#7a8a82", margin: "0 0 4px 2px" }}>
                   столбцы — обхват груди, строки — рост; наведите на галочку, чтобы увидеть полный размер
                 </div>
-                {STANDARD_FIGURE_GROUPS.map((g) => {
+                {GRADING_GROUPS.map((g) => {
                   const heights = [...new Set(g.figures.map((f) => f.height))].sort((a, b) => a - b);
                   const busts = [...new Set(g.figures.map((f) => f.bust))].sort((a, b) => a - b);
-                  const by = new Map(g.figures.map((f) => [`${f.height}-${f.bust}`, f]));
+                  const by = new Map<string, typeof g.figures>();
+                  for (const f of g.figures) { const k = `${f.height}-${f.bust}`; by.set(k, [...(by.get(k) ?? []), f]); }
+                  const multi = g.figures.length > by.size; // на одну «рост-грудь» несколько фигур (разная талия)
                   return (
-                    <div key={g.group} style={{ marginBottom: 6 }}>
+                    <div key={g.key} style={{ marginBottom: 6 }}>
                       <div style={{ fontSize: 11, fontWeight: 600, margin: "3px 0" }}>{g.title}</div>
-                      <table style={{ borderCollapse: "collapse", fontSize: 11, tableLayout: "fixed" }}>
+                      <table style={{ borderCollapse: "collapse", fontSize: 11, tableLayout: multi ? "auto" : "fixed" }}>
                         <thead>
                           <tr>
                             <th style={{ width: 32, padding: "1px 4px 1px 0", color: "#7a8a82", fontWeight: 400, textAlign: "right" }}>рост</th>
                             {busts.map((b) => (
-                              <th key={b} style={{ width: 24, padding: "1px 0", color: "#7a8a82", fontWeight: 400, textAlign: "center" }}>{b}</th>
+                              <th key={b} style={multi ? { padding: "1px 3px", color: "#7a8a82", fontWeight: 400, textAlign: "center" } : { width: 24, padding: "1px 0", color: "#7a8a82", fontWeight: 400, textAlign: "center" }}>{b}</th>
                             ))}
                           </tr>
                         </thead>
@@ -2787,13 +2854,17 @@ export default function App() {
                             <tr key={h}>
                               <td style={{ padding: "1px 4px 1px 0", color: "#5a6b62", textAlign: "right" }}>{h}</td>
                               {busts.map((b) => {
-                                const f = by.get(`${h}-${b}`);
+                                const fs = by.get(`${h}-${b}`) ?? [];
                                 return (
                                   <td key={b} style={{ textAlign: "center", padding: "1px 0" }}>
-                                    {f ? (
-                                      <input type="checkbox" title={f.id} data-grading-size={f.id} checked={gradingIds.includes(f.id)}
-                                        onChange={(e) => setGradingIds((ids) => e.target.checked ? (ids.length >= 10 ? ids : [...ids, f.id]) : ids.filter((x) => x !== f.id))} />
-                                    ) : null}
+                                    {fs.length > 0 && (
+                                      <span style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: 1 }}>
+                                        {fs.map((f) => (
+                                          <input key={f.gid} type="checkbox" title={f.id} data-grading-size={f.gid} checked={gradingIds.includes(f.gid)}
+                                            onChange={(e) => setGradingIds((ids) => e.target.checked ? (ids.length >= 10 ? ids : [...ids, f.gid]) : ids.filter((x) => x !== f.gid))} />
+                                        ))}
+                                      </span>
+                                    )}
                                   </td>
                                 );
                               })}

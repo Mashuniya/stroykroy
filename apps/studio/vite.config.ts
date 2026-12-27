@@ -69,6 +69,22 @@ function watchFolder(): Plugin {
         known = now;
       }, 600);
       server.httpServer?.on("close", () => clearInterval(timer));
+      server.middlewares.use("/__watch/open", (req, res) => {
+        // открыть файл в VS Code на нужной строке и поднять окно редактора
+        const u = new URL(req.url ?? "/", "http://localhost");
+        const p = String(u.searchParams.get("path") || "");
+        const line = Number(u.searchParams.get("line") || 0) || 1;
+        if (!p || !/\.(rb|alg)$/i.test(p)) { res.statusCode = 400; res.end("bad path"); return; }
+        const full = path.isAbsolute(p) ? p : path.resolve(dir || process.cwd(), p);
+        try { if (!fs.statSync(full).isFile()) throw new Error("not a file"); } catch { res.statusCode = 404; res.end("no file"); return; }
+        const code = process.platform === "win32" ? "code.cmd" : "code";
+        const dirStudio = path.dirname(fileURLToPath(import.meta.url));
+        exec(`"${code}" --goto "${full}:${line}"`, () => { /* не открылось — не страшно */ });
+        setTimeout(() => {
+          exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${path.join(dirStudio, "focus-editor.ps1")}"`, () => {});
+        }, 1200);
+        res.statusCode = 200; res.end("ok");
+      });
       server.middlewares.use("/__watch", (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         const json = (code: number, obj: unknown) => { res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.end(JSON.stringify(obj)); };
