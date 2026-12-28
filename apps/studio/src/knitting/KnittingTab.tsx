@@ -406,6 +406,7 @@ const DEFAULT_GAUGE: Gauge = { stsPer10: 22, rowsPer10: 30, needles: 200 };
 const GAUGE_PRESETS: Record<string, Gauge> = {
   "Жилет-Лайту": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
   "Лайт-баран": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
+  "Лайт-баран-Тори": { stsPer10: 24.6, rowsPer10: 35.3, needles: 200 },
 };
 
 /** Ряды резинки: 0 — считать по плотности глади. */
@@ -419,12 +420,14 @@ const RIB_GAUGE_PRESETS: Record<string, RibGauge> = {
   // Проба резинки 2×2 «через 1», осн. 5 / прист. 5: 30 рядов на 7 см.
   "Жилет-Лайту": { rowsPer10: 42.9 },
   "Лайт-баран": { rowsPer10: 42.9 },
+  "Лайт-баран-Тори": { rowsPer10: 42.9 },
 };
 
 /** Детали, которые вяжутся резинкой: у них ряды берутся из плотности резинки. */
 const RIB_DETAIL_PRESETS: Record<string, Record<string, boolean>> = {
   "Жилет-Лайту": { "Низ": true, "Воротник": true, "Рукав": true },
   "Лайт-баран": { "Воротник": true, "Планка": true },
+  "Лайт-баран-Тори": { "Воротник": true, "Планка": true },
 };
 
 interface MachineSettings {
@@ -462,6 +465,14 @@ const MACHINE_PRESETS: Record<string, MachineSettings> = {
     ribMode: "2×2 через 1",
   },
   "Лайт-баран": {
+    carriage: "8",
+    ribber: "",
+    mode: "",
+    ribCarriage: "5",
+    ribRibber: "5",
+    ribMode: "2×2 через 1",
+  },
+  "Лайт-баран-Тори": {
     carriage: "8",
     ribber: "",
     mode: "",
