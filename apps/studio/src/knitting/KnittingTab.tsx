@@ -19,6 +19,9 @@ const GAUGE_KEY_LEGACY = "stroykroy.knitting.gauge.v1";
 /** Ряды резинки: у резинки своя посадка по длине, ширина по-прежнему считается по глади. */
 const RIB_GAUGE_KEY = (constructionId: string) =>
   `stroykroy.knitting.ribgauge.${constructionId || "default"}`;
+/** Ряды круговых деталей (рога, уши): считаются по счётчику машины, он вдвое больше круговых. */
+const DETAIL_GAUGE_KEY = (constructionId: string) =>
+  `stroykroy.knitting.detailgauge.${constructionId || "default"}`;
 /** Какие детали вяжутся резинкой: у них ряды считаются по плотности резинки. */
 const RIB_DETAILS_KEY = (constructionId: string) =>
   `stroykroy.knitting.rib.${constructionId || "default"}`;
@@ -423,6 +426,21 @@ const RIB_GAUGE_PRESETS: Record<string, RibGauge> = {
   "Тори-коза": { rowsPer10: 42.9 },
 };
 
+interface DetailGauge {
+  rowsPer10: number;
+}
+
+const DEFAULT_DETAIL_GAUGE: DetailGauge = { rowsPer10: 0 };
+
+const DETAIL_GAUGE_PRESETS: Record<string, DetailGauge> = {
+  // Верблюжья пряжа, факт владельца: 42 ряда счётчика рога = 5 см.
+  "Лайт-баран": { rowsPer10: 84 },
+  "Тори-коза": { rowsPer10: 84 },
+};
+
+/** Детали, которые вяжутся вкруговую и считаются по рядам счётчика. */
+const CIRCULAR_DETAIL_NAMES = new Set(["Рог", "Ухо"]);
+
 /** Детали, которые вяжутся резинкой: у них ряды берутся из плотности резинки. */
 const RIB_DETAIL_PRESETS: Record<string, Record<string, boolean>> = {
   "Жилет-Лайту": { "Низ": true, "Воротник": true, "Рукав": true },
@@ -603,6 +621,29 @@ function saveRibGauge(constructionId: string, value: RibGauge): void {
   }
 }
 
+function loadDetailGauge(constructionId: string, name?: string): DetailGauge {
+  try {
+    const raw = localStorage.getItem(DETAIL_GAUGE_KEY(constructionId));
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<DetailGauge>;
+      const rows = Number(p.rowsPer10);
+      if (rows > 0) return { rowsPer10: rows };
+    }
+    const preset = name ? DETAIL_GAUGE_PRESETS[name.trim()] : undefined;
+    return preset ? { ...preset } : { ...DEFAULT_DETAIL_GAUGE };
+  } catch {
+    return { ...DEFAULT_DETAIL_GAUGE };
+  }
+}
+
+function saveDetailGauge(constructionId: string, value: DetailGauge): void {
+  try {
+    localStorage.setItem(DETAIL_GAUGE_KEY(constructionId), JSON.stringify(value));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+
 function loadRibDetails(constructionId: string, name?: string): Record<string, boolean> {
   try {
     const raw = localStorage.getItem(RIB_DETAILS_KEY(constructionId));
@@ -625,6 +666,24 @@ function saveRibDetails(constructionId: string, value: Record<string, boolean>):
   } catch {
     /* хранилище недоступно */
   }
+}
+
+/**
+ * Плотность конкретной детали. Ширина всегда по глади; длину резинка и круглые
+ * детали (рога, уши) считают по своей рядной плотности.
+ */
+function pieceGauge(
+  name: string,
+  gauge: Gauge,
+  ribDetails: Record<string, boolean>,
+  ribGauge: RibGauge,
+  detailGauge: DetailGauge,
+): Gauge {
+  if (ribDetails[name] && ribGauge.rowsPer10 > 0) return { ...gauge, rowsPer10: ribGauge.rowsPer10 };
+  if (CIRCULAR_DETAIL_NAMES.has(name) && detailGauge.rowsPer10 > 0) {
+    return { ...gauge, rowsPer10: detailGauge.rowsPer10 };
+  }
+  return gauge;
 }
 
 /**
@@ -1044,6 +1103,9 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const [gauge, setGauge] = useState<Gauge>(() => loadGauge(constructionId, title));
   const [machine, setMachine] = useState<MachineSettings>(() => loadMachine(constructionId, title));
   const [ribGauge, setRibGauge] = useState<RibGauge>(() => loadRibGauge(constructionId, title));
+  const [detailGauge, setDetailGauge] = useState<DetailGauge>(() =>
+    loadDetailGauge(constructionId, title),
+  );
   const [ribDetails, setRibDetails] = useState<Record<string, boolean>>(() =>
     loadRibDetails(constructionId, title),
   );
@@ -1890,6 +1952,10 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   }, [ribGauge, constructionId]);
 
   useEffect(() => {
+    saveDetailGauge(constructionId, detailGauge);
+  }, [detailGauge, constructionId]);
+
+  useEffect(() => {
     saveRibDetails(constructionId, ribDetails);
   }, [ribDetails, constructionId]);
 
@@ -1907,6 +1973,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
     setMachine(loadMachine(constructionId, title));
     setGauge(loadGauge(constructionId, title));
     setRibGauge(loadRibGauge(constructionId, title));
+    setDetailGauge(loadDetailGauge(constructionId, title));
     setRibDetails(loadRibDetails(constructionId, title));
     setAyabError(null);
     setPhotoOpen(false);
@@ -1936,22 +2003,24 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
   const analyses = useMemo(() => {
     if (!(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0)) return [];
     return pieces.map((p) => {
-      // У деталей из резинки ряды свои: ширина по-прежнему по глади, длина — по резинке.
-      const rib = ribDetails[p.name] && ribGauge.rowsPer10 > 0;
-      const g = rib ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
+      // У резинки и круглых деталей (рога, уши) рядная плотность своя; ширина по-прежнему по глади.
+      const g = pieceGauge(p.name, gauge, ribDetails, ribGauge, detailGauge);
       return analyzePiece(p, g, foldMap[p.name] ?? detectFold(p.name));
     });
-  }, [pieces, gauge, foldMap, ribDetails, ribGauge]);
+  }, [pieces, gauge, foldMap, ribDetails, ribGauge, detailGauge]);
 
   const sel: PieceAnalysis | undefined = analyses[Math.min(selected, Math.max(0, analyses.length - 1))];
   /** Выбранная деталь вяжется резинкой — тогда в блоке каретки показываем её настройки. */
   const selRib = Boolean(sel && ribDetails[sel.name]);
+  /** Рог или ухо: круглая деталь, свои ряды счётчика. */
+  const selCircularDetail = Boolean(sel && CIRCULAR_DETAIL_NAMES.has(sel.name));
+  const gaugeForPiece = (name: string): Gauge =>
+    pieceGauge(name, gauge, ribDetails, ribGauge, detailGauge);
   /** Плотность выбранной детали: у резинки свои ряды. */
   const ribLay = sel && selRib ? ribLayout(sel.maxStitches) : null;
   /** Симметричная деталь: обе стороны одинаковы, операции пишем сразу на обе. */
   const symmetricDelta = sel ? isSymmetricPiece(sel) : true;
-  const selGauge: Gauge =
-    sel && selRib && ribGauge.rowsPer10 > 0 ? { ...gauge, rowsPer10: ribGauge.rowsPer10 } : gauge;
+  const selGauge: Gauge = sel ? gaugeForPiece(sel.name) : gauge;
   const invalidGauge = !(gauge.stsPer10 > 0) || !(gauge.rowsPer10 > 0);
   const fitCount = analyses.filter((a) => a.fits).length;
   const assignment = sel ? assignments[sel.name] : undefined;
@@ -2401,7 +2470,8 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
 
         <div className="kn-machine-badges" aria-label="Настройки вязальной машины">
           <span>
-            <b>{sel ? sel.name : "Деталь"}</b> · {selRib ? "резинка 2×2 через 1" : "гладь"}
+            <b>{sel ? sel.name : "Деталь"}</b> ·{" "}
+            {selRib ? "резинка 2×2 через 1" : selCircularDetail ? "круговая деталь" : "гладь"}
           </span>
           <span>
             Каретка: <b>{(selRib ? machine.ribCarriage : machine.carriage) || "—"}</b>
@@ -2460,12 +2530,29 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
               onChange={(e) => setRibGauge({ rowsPer10: num(e.target.value) })}
             />
           </label>
+          {pieces.some((p) => CIRCULAR_DETAIL_NAMES.has(p.name)) && (
+            <label className="kn-field">
+              <span>Ряды рогов и ушей / 10 см</span>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                inputMode="decimal"
+                placeholder="по счётчику"
+                value={detailGauge.rowsPer10 || ""}
+                onChange={(e) => setDetailGauge({ rowsPer10: num(e.target.value) })}
+              />
+            </label>
+          )}
         </section>
                 <p className="kn-hint">
-          <b>{sel ? sel.name : "Деталь"}</b> — {selRib ? "резинка 2×2 через 1" : "гладь"}:{" "}
+          <b>{sel ? sel.name : "Деталь"}</b> —{" "}
+          {selRib ? "резинка 2×2 через 1" : selCircularDetail ? "круговая деталь" : "гладь"}:{" "}
           {selRib
             ? "число петель то же, что у изделия, плотность на каретках своя"
-            : "корпус, риббер обычно не участвует"}
+            : selCircularDetail
+              ? "рог или ухо вяжется вкруговую; ряды считаются по счётчику, он вдвое больше круговых"
+              : "корпус, риббер обычно не участвует"}
         </p>
         <section className="kn-gauge kn-machine-gauge" aria-label="Настройки каретки для выбранной детали">
           {selRib ? (
@@ -3277,7 +3364,7 @@ export default function KnittingTab({ pieces, title, constructionId }: KnittingT
               analyses={analyses.filter((a) => !a.error)}
               selected={sel && !sel.error ? sel : undefined}
               scope={printScope}
-              gauge={gauge}
+              gaugeFor={gaugeForPiece}
               machine={machine}
               allRows={allRows}
               symmetric={symmetricDelta}
@@ -3306,7 +3393,7 @@ function PrintSheets({
   analyses,
   selected,
   scope,
-  gauge,
+  gaugeFor,
   machine,
   allRows,
   symmetric,
@@ -3318,7 +3405,7 @@ function PrintSheets({
   analyses: PieceAnalysis[];
   selected?: PieceAnalysis;
   scope: "one" | "all";
-  gauge: Gauge;
+  gaugeFor: (name: string) => Gauge;
   machine: MachineSettings;
   allRows: boolean;
   symmetric: boolean;
@@ -3336,7 +3423,7 @@ function PrintSheets({
           key={`${analysis.name}-${analysis.rows}-${analysis.maxStitches}`}
           title={title}
           analysis={analysis}
-          gauge={gauge}
+          gauge={gaugeFor(analysis.name)}
           machine={machine}
           allRows={allRows}
           symmetric={symmetric}
